@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { hexToRgb, hslToRgb } from '../src/engine/fx-overlay.js'
-import { discoverExtensionSlots } from '../src/engine/parallax-controller.js'
+import { discoverExtensionSlots, ParallaxController } from '../src/engine/parallax-controller.js'
 import { ensureLegibleAccent, extractDominantColorFromPixels } from '../src/engine/theme-follow-controller.js'
 
 test('hexToRgb and hslToRgb conversion', () => {
@@ -33,4 +33,36 @@ test('discoverExtensionSlots collects unique trimmed data-slot names', () => {
     ]
   }
   assert.deepEqual(discoverExtensionSlots(mockDoc), ['right-panel', 'footer-status'])
+})
+
+test('ParallaxController targets .agy-skins-backdrop-layers without clobbering surface framing', () => {
+  const prevDoc = globalThis.document
+  const styleEl = { id: '', dataset: {}, isConnected: false, textContent: '', remove() { this.isConnected = false } }
+  const bodyAttrs = new Map()
+  const bodyProps = new Map()
+  globalThis.document = {
+    body: {
+      setAttribute: (k, v) => bodyAttrs.set(k, v),
+      removeAttribute: k => bodyAttrs.delete(k),
+      style: {
+        setProperty: (k, v) => bodyProps.set(k, v),
+        removeProperty: k => bodyProps.delete(k)
+      }
+    },
+    head: { appendChild: el => { el.isConnected = true } },
+    getElementById: () => null,
+    createElement: () => styleEl,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    removeEventListener: () => {}
+  }
+  try {
+    const pc = new ParallaxController()
+    pc.update({ parallaxEnabled: true, wallpaperEnabled: true, parallaxBg: 2 })
+    assert.match(styleEl.textContent, /\.agy-skins-backdrop-layers/)
+    assert.doesNotMatch(styleEl.textContent, /\.agy-skins-backdrop-surface/)
+    pc.destroy()
+  } finally {
+    globalThis.document = prevDoc
+  }
 })

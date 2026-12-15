@@ -3,7 +3,6 @@
  * with 3-tier adaptive frame pacing so CPU/GPU load stays bounded even over video/3D scenes.
  */
 const CANVAS_ID = 'agy-skins-fx-canvas'
-const IDLE_DELAY_MS = 2200
 const TIER_PARAMS = {
   full: { intervalMs: 16, maxRipples: 10, maxParticles: 160, maxTrail: 28, burstCount: 14, shadowScale: 1, dustMult: 1 },
   reduced: { intervalMs: 22, maxRipples: 6, maxParticles: 96, maxTrail: 18, burstCount: 9, shadowScale: 0.7, dustMult: 0.65 },
@@ -50,6 +49,7 @@ export class FxOverlay {
     this.raf = null
     this.lastRender = 0
     this.lastMove = 0
+    this.needsClear = false
     this.tier = 'full'
     this.slowFrames = 0
     this.fastFrames = 0
@@ -71,6 +71,8 @@ export class FxOverlay {
       this.canvas = document.getElementById(CANVAS_ID) || document.createElement('canvas')
       this.canvas.id = CANVAS_ID
       this.canvas.setAttribute('aria-hidden', 'true')
+      this.canvas.inert = true
+      this.canvas.setAttribute?.('inert', '')
       this.canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483000;pointer-events:none;'
       document.body.appendChild(this.canvas)
       this.ctx = this.canvas.getContext('2d')
@@ -219,12 +221,16 @@ export class FxOverlay {
       const tier = TIER_PARAMS[this.tier]
       if (this.lastStamp) this.adaptTier(ts - this.lastStamp)
       this.lastStamp = ts
-      if (ts - this.lastRender >= tier.intervalMs) {
+      const hasItems = this.ripples.length > 0 || this.particles.length > 0 || this.trail.length > 0
+      if ((hasItems || this.needsClear) && ts - this.lastRender >= tier.intervalMs) {
         this.lastRender = ts
         this.renderFrame()
+        this.needsClear = this.ripples.length > 0 || this.particles.length > 0 || this.trail.length > 0
       }
-      if (this.ripples.length || this.particles.length || this.trail.length || ts - this.lastMove < IDLE_DELAY_MS) {
+      if (this.ripples.length || this.particles.length || this.trail.length || this.needsClear) {
         this.raf = window.requestAnimationFrame(step)
+      } else {
+        this.lastStamp = 0
       }
     }
     this.raf = window.requestAnimationFrame(step)
@@ -235,6 +241,7 @@ export class FxOverlay {
       window.cancelAnimationFrame(this.raf)
     }
     this.raf = null
+    this.lastStamp = 0
   }
 
   renderFrame() {
@@ -249,9 +256,12 @@ export class FxOverlay {
     const clickGlow = (clamp(this.config.fxClickGlow, 0, 100, 60) / 100) * 18 * tier.shadowScale
     const trailGlow = (clamp(this.config.fxTrailGlow, 0, 100, 60) / 100) * 18 * tier.shadowScale
     const widthBase = clamp(this.config.fxTrailWidth, 1, 12, 3)
+    const hasTrailGlow = trailGlow > 0.2
+    const hasClickGlow = clickGlow > 0.2
 
     // Trail polyline (comet)
     if (this.trail.length > 1) {
+      ctx.shadowBlur = hasTrailGlow ? trailGlow : 0
       for (let i = 1; i < this.trail.length; i++) {
         const prev = this.trail[i - 1]
         const cur = this.trail[i]
@@ -264,8 +274,7 @@ export class FxOverlay {
         ctx.strokeStyle = `rgba(${cur.rgb[0]},${cur.rgb[1]},${cur.rgb[2]},${alpha.toFixed(3)})`
         ctx.lineWidth = Math.max(0.8, widthBase * t * 1.8)
         ctx.lineCap = 'round'
-        ctx.shadowColor = `rgb(${cur.rgb[0]},${cur.rgb[1]},${cur.rgb[2]})`
-        ctx.shadowBlur = trailGlow
+        if (hasTrailGlow) ctx.shadowColor = `rgb(${cur.rgb[0]},${cur.rgb[1]},${cur.rgb[2]})`
         ctx.stroke()
       }
       for (let i = this.trail.length - 1; i >= 0; i--) {
@@ -278,6 +287,7 @@ export class FxOverlay {
     }
 
     // Ripples
+    if (this.ripples.length) ctx.shadowBlur = hasClickGlow ? clickGlow : 0
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const rp = this.ripples[i]
       rp.r += (rp.maxR - rp.r) * 0.14
@@ -290,12 +300,12 @@ export class FxOverlay {
       ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2)
       ctx.strokeStyle = `rgba(${rp.rgb[0]},${rp.rgb[1]},${rp.rgb[2]},${(rp.life * opacity).toFixed(3)})`
       ctx.lineWidth = 2.2
-      ctx.shadowColor = `rgb(${rp.rgb[0]},${rp.rgb[1]},${rp.rgb[2]})`
-      ctx.shadowBlur = clickGlow
+      if (hasClickGlow) ctx.shadowColor = `rgb(${rp.rgb[0]},${rp.rgb[1]},${rp.rgb[2]})`
       ctx.stroke()
     }
 
     // Sparks / Dust particles
+    if (this.particles.length) ctx.shadowBlur = hasTrailGlow ? trailGlow : 0
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i]
       p.x += p.vx
@@ -310,8 +320,7 @@ export class FxOverlay {
       ctx.beginPath()
       ctx.arc(p.x, p.y, Math.max(0.6, p.radius * p.life), 0, Math.PI * 2)
       ctx.fillStyle = `rgba(${p.rgb[0]},${p.rgb[1]},${p.rgb[2]},${(p.life * opacity).toFixed(3)})`
-      ctx.shadowColor = `rgb(${p.rgb[0]},${p.rgb[1]},${p.rgb[2]})`
-      ctx.shadowBlur = trailGlow
+      if (hasTrailGlow) ctx.shadowColor = `rgb(${p.rgb[0]},${p.rgb[1]},${p.rgb[2]})`
       ctx.fill()
     }
     ctx.shadowBlur = 0

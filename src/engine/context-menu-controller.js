@@ -16,6 +16,11 @@
 const MENU_ID = 'agy-skins-context-menu'
 const SUBMENU_ID = 'agy-skins-context-submenu'
 
+const CTX_LABELS = {
+  en: { cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select All', copyLink: 'Copy Link' },
+  zh: { cut: '剪切', copy: '复制', paste: '粘贴', selectAll: '全选', copyLink: '复制链接' }
+}
+
 const NON_TEXT_INPUT_TYPES = new Set([
   'button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit'
 ])
@@ -86,6 +91,21 @@ export function findReactFiber(node) {
   return null
 }
 
+const qiTypeCache = new WeakMap()
+
+function isQiComponentType(type) {
+  if (typeof type !== 'function') return false
+  const cached = qiTypeCache.get(type)
+  if (cached !== undefined) return cached
+  let matched = false
+  try {
+    const src = Function.prototype.toString.call(type)
+    matched = /\bnativeOnly\b|\bdisableLegacyFallback\b|\ballowNativeBrowserMenu\b|\bcontextMenuSystem\b/.test(src)
+  } catch {}
+  qiTypeCache.set(type, matched)
+  return matched
+}
+
 export function isQiFiber(fiber) {
   const p = fiber?.memoizedProps
   if (!p || typeof p !== 'object' || !('items' in p)) return false
@@ -95,7 +115,8 @@ export function isQiFiber(fiber) {
     'nativeOnly' in p ||
     'allowNativeBrowserMenu' in p ||
     'disableLegacyFallback' in p ||
-    'legacyPopupFn' in p
+    'legacyPopupFn' in p ||
+    isQiComponentType(fiber.type)
   )
 }
 
@@ -263,6 +284,7 @@ export class ContextMenuController {
   constructor(options = {}) {
     this.enabled = options.enabled !== undefined ? Boolean(options.enabled) : true
     this.isDark = options.isDark ?? true
+    this.lang = options.lang === 'zh' ? 'zh' : 'en'
     this.listenerAttached = false
     this.menuEl = null
     this.submenuEl = null
@@ -290,6 +312,7 @@ export class ContextMenuController {
 
   update(params = {}) {
     if (params.isDark !== undefined) this.isDark = Boolean(params.isDark)
+    if (params.lang !== undefined) this.lang = params.lang === 'zh' ? 'zh' : 'en'
     if (params.enabled !== undefined) {
       this.enabled = Boolean(params.enabled)
     }
@@ -372,11 +395,12 @@ export class ContextMenuController {
     }
     const hasSelection = selectedText.length > 0
     const hasContent = isInput ? Boolean(el.value?.length) : Boolean(el.textContent?.length)
+    const labels = CTX_LABELS[this.lang] || CTX_LABELS.en
 
     return [
       {
         id: 'cut',
-        label: 'Cut',
+        label: labels.cut,
         iconName: 'content_cut',
         accelerator: mac ? '⌘X' : 'Ctrl+X',
         disabled: readOnly || !hasSelection,
@@ -398,7 +422,7 @@ export class ContextMenuController {
       },
       {
         id: 'copy',
-        label: 'Copy',
+        label: labels.copy,
         iconName: 'content_copy',
         accelerator: mac ? '⌘C' : 'Ctrl+C',
         disabled: !hasSelection,
@@ -409,7 +433,7 @@ export class ContextMenuController {
       },
       {
         id: 'paste',
-        label: 'Paste',
+        label: labels.paste,
         iconName: 'content_paste',
         accelerator: mac ? '⌘V' : 'Ctrl+V',
         disabled: readOnly,
@@ -442,7 +466,7 @@ export class ContextMenuController {
       { type: 'separator' },
       {
         id: 'select-all',
-        label: 'Select All',
+        label: labels.selectAll,
         iconName: 'select_all',
         accelerator: mac ? '⌘A' : 'Ctrl+A',
         disabled: !hasContent,
@@ -481,10 +505,11 @@ export class ContextMenuController {
       }
     }
 
+    const labels = CTX_LABELS[this.lang] || CTX_LABELS.en
     const items = [
       {
         id: 'copy',
-        label: 'Copy',
+        label: labels.copy,
         iconName: 'content_copy',
         accelerator: mac ? '⌘C' : 'Ctrl+C',
         disabled: selText.length === 0,
@@ -508,7 +533,7 @@ export class ContextMenuController {
       const resolvedHref = anchor.href || href
       items.push({
         id: 'copy-link',
-        label: 'Copy Link',
+        label: labels.copyLink,
         iconName: 'link',
         onClick: async () => {
           await writeTextWithFallback(resolvedHref, null)

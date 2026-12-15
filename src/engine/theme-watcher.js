@@ -19,21 +19,26 @@ export class ThemeWatcher {
     this.bodyObserver = null
     this.rootObserver = null
     this.timer = null
+    this.lastDark = null
   }
 
   start() {
     if (typeof document === 'undefined' || typeof MutationObserver !== 'function' || this.bodyObserver) return
+    this.lastDark = detectIsDark(document)
     const notify = () => {
       if (this.timer) clearTimeout(this.timer)
       this.timer = setTimeout(() => {
         this.timer = null
-        this.onThemeChange?.(detectIsDark(document))
+        const nextDark = detectIsDark(document)
+        if (nextDark === this.lastDark) return
+        this.lastDark = nextDark
+        this.onThemeChange?.(nextDark)
       }, 40)
     }
     this.bodyObserver = new MutationObserver(notify)
     this.bodyObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-agy-theme'] })
     this.rootObserver = new MutationObserver(notify)
-    this.rootObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] })
+    this.rootObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-color-scheme'] })
   }
 
   destroy() {

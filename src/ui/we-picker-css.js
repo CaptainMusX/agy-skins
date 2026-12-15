@@ -42,8 +42,10 @@ export const WE_PICKER_CSS = `
   gap: 12px;
   --we-ui-h: 32px;
 }
-.we-picker *, .we-picker *::before, .we-picker *::after {
-  box-sizing: border-box;
+@scope (.we-picker) {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
 }
 
 /* Header Card */
@@ -1055,9 +1057,11 @@ export const WE_PICKER_CSS = `
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .we-vinyl, .we-tabpanel, .we-tabs__pill, .we-picker * {
-    animation: none !important;
-    transition: none !important;
+  @scope (.we-picker) {
+    :scope, *, *::before, *::after {
+      animation: none !important;
+      transition: none !important;
+    }
   }
 }
 `;

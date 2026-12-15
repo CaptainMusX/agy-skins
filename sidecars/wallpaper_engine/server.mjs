@@ -7,6 +7,7 @@ import { createMediaServer } from './media_server.mjs'
 import { scanWallpaperEngine, readWallpaperProject, computeContainersSignature, detectWeAssetsDirSync } from './we_scanner.mjs'
 import {
   clearCacheDir,
+  closeNowPlayingWorker,
   directorySize,
   importBingWallpaper,
   importLocalFiles,
@@ -173,7 +174,13 @@ export async function startRuntime(options = {}) {
   let weAssetsDir = detectWeAssetsDirSync({ manualRoots: store.getConfig().weRoots, env })
   let lastScanContainers = []
   let lastScanSignature = ''
+  let lastSigCheckAt = 0
   let scanInFlight = null
+  let resolvedCache = { key: '', value: null }
+
+  function invalidateResolvedCache() {
+    resolvedCache = { key: '', value: null }
+  }
 
   async function applyLibraryItem(item) {
     if (!item || typeof item !== 'object') throw new Error('Invalid wallpaper item')
@@ -264,6 +271,8 @@ export async function startRuntime(options = {}) {
       store.setWeItems(items)
       lastScanContainers = Array.isArray(scan.containers) ? scan.containers : []
       lastScanSignature = computeContainersSignature(lastScanContainers, [store.uploadsDir])
+      lastSigCheckAt = Date.now()
+      invalidateResolvedCache()
       void injector?.pushImmediate({ isPreview: true })
       return {
         ok: true,
@@ -321,12 +330,21 @@ export async function startRuntime(options = {}) {
 
   const handlers = {
     'get-state': async () => {
-      if (scanInFlight) {
-        await scanInFlight
-      } else {
+      const hasCachedItems = store.getWeItems().length > 0
+      if (!hasCachedItems) {
+        if (scanInFlight) {
+          await scanInFlight
+        } else {
+          const curSig = computeContainersSignature(lastScanContainers, [store.uploadsDir])
+          if (!lastScanSignature || curSig !== lastScanSignature) {
+            await refreshLibrary()
+          }
+        }
+      } else if (!scanInFlight && Date.now() - lastSigCheckAt > 15_000) {
+        lastSigCheckAt = Date.now()
         const curSig = computeContainersSignature(lastScanContainers, [store.uploadsDir])
         if (!lastScanSignature || curSig !== lastScanSignature) {
-          await refreshLibrary()
+          void refreshLibrary().catch(() => {})
         }
       }
       return {
@@ -356,6 +374,7 @@ export async function startRuntime(options = {}) {
     'we-scan': async () => await refreshLibrary(),
     'we-apply': async body => {
       const item = body?.item
+      invalidateResolvedCache()
       const config = await applyLibraryItem(item)
       return { ok: true, config }
     },
@@ -429,7 +448,16 @@ export async function startRuntime(options = {}) {
 
   const getPayloadState = () => {
     const config = store.getConfig()
-    const resolved = buildResolvedWallpaper(config, mediaServer)
+    const sel = config.weSelection
+    const slidesCount = Array.isArray(sel?.slides) ? sel.slides.length : 0
+    const rKey = `${config.wallpaperType}|${config.wallpaperSource}|${sel?.id || ''}|${sel?.sceneDir || ''}|${sel?.previewPath || ''}|${slidesCount}|${mediaServer.origin}|${Boolean(weAssetsDir)}`
+    let resolved
+    if (resolvedCache.key === rKey && resolvedCache.value) {
+      resolved = resolvedCache.value
+    } else {
+      resolved = buildResolvedWallpaper(config, mediaServer)
+      resolvedCache = { key: rKey, value: resolved }
+    }
     return {
       config,
       resolved,
@@ -448,6 +476,7 @@ export async function startRuntime(options = {}) {
     shuttingDown = true
     console.log(`[agy-skins] shutting down (${reason})`)
     try { rotation?.destroy() } catch {}
+    try { closeNowPlayingWorker() } catch {}
     try { store.flush() } catch {}
     try { await injector?.stop() } catch {}
     try { await mediaServer.close() } catch {}
@@ -496,10 +525,23 @@ export async function startRuntime(options = {}) {
   // Background refresh of Now Playing when wallpaper is active so WebWallGL media sources stay live
   const npTimer = setInterval(async () => {
     const cfg = store.getConfig()
-    if (!cfg.wallpaperEnabled || !['scene', 'web'].includes(cfg.wallpaperType)) return
+    if (!cfg.wallpaperEnabled || !['scene', 'web'].includes(cfg.wallpaperType)) {
+      if (nowPlayingCache !== null) {
+        nowPlayingCache = null
+        closeNowPlayingWorker()
+      }
+      return
+    }
     const next = await queryNowPlaying()
-    if (JSON.stringify(next) !== JSON.stringify(nowPlayingCache)) {
-      nowPlayingCache = next
+    const prev = nowPlayingCache
+    const mediaChanged = !prev ||
+      Boolean(next?.ok) !== Boolean(prev.ok) ||
+      (next?.title || '') !== (prev.title || '') ||
+      (next?.artist || '') !== (prev.artist || '') ||
+      (next?.playing || '') !== (prev.playing || '') ||
+      Math.abs((Number(next?.position) || 0) - (Number(prev.position) || 0)) >= 10
+    nowPlayingCache = next
+    if (mediaChanged) {
       void injector?.pushImmediate()
     }
   }, 5000)

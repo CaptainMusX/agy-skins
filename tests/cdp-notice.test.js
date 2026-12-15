@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createCdpNoticeManager, defaultPortFiles } from '../sidecars/wallpaper_engine/cdp_notice.mjs'
-import { defaultProductRoots, createComposerOriginResolver } from '../sidecars/wallpaper_engine/cdp_injector.mjs'
+import { defaultProductRoots, createComposerOriginResolver, isValidWorkbenchTarget } from '../sidecars/wallpaper_engine/cdp_injector.mjs'
 
 test('defaultPortFiles resolves overridden AGY_PORT_FILE and APPDATA paths', () => {
   const overrideList = defaultPortFiles({
@@ -75,8 +75,13 @@ test('defaultProductRoots resolves sidecar_data parent for composer hub verifica
     assert.equal(roots[0], productRoot)
 
     const resolveOrigin = createComposerOriginResolver(roots, env)
-    const origin = await resolveOrigin()
-    assert.equal(origin, 'https://127.0.0.1:4370')
+    const origins = await resolveOrigin()
+    assert.deepEqual(origins, [
+      `http://127.0.0.1:${port}`,
+      `http://localhost:${port}`,
+      'https://127.0.0.1:4370',
+      'https://localhost:4370'
+    ])
     assert.equal(seenToken, 'csrf-test-token')
   } finally {
     await new Promise(resolve => server.close(resolve))
@@ -111,4 +116,58 @@ test('observe(missing) triggers checkShortcuts and auto-runs fixShortcuts once w
   assert.equal(fixCount, 1)
   assert.equal(mgr.info('missing').shortcutState, 'ok')
   assert.equal(mgr.info('missing').canFixShortcut, false)
+})
+
+test('createComposerOriginResolver and isValidWorkbenchTarget support Antigravity 2.40 HTTP hubs and legacy HTTPS hubs', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-skins-http-hub-'))
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end('{}')
+  })
+
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address()
+    const productRoot = join(tmp, 'antigravity')
+    const daemonDir = join(productRoot, 'daemon')
+    mkdirSync(daemonDir, { recursive: true })
+    // Hub without httpsPort (HTTP-only Antigravity 2.40+ hub)
+    writeFileSync(
+      join(daemonDir, `hub_${port}.json`),
+      JSON.stringify({ httpPort: port, pid: process.pid }),
+      'utf8'
+    )
+
+    const env = {
+      ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${port}`,
+      ANTIGRAVITY_CSRF_TOKEN: 'csrf-http-only'
+    }
+    const resolveOrigin = createComposerOriginResolver([productRoot], env)
+    const origins = await resolveOrigin()
+    assert.deepEqual(origins, [`http://127.0.0.1:${port}`, `http://localhost:${port}`])
+
+    const wsOrigin = 'ws://127.0.0.1:14312'
+    const mkTarget = (id, url, wsUrl = `${wsOrigin}/devtools/page/${id}`) => ({
+      id,
+      type: 'page',
+      url,
+      webSocketDebuggerUrl: wsUrl
+    })
+
+    // Accepts HTTP httpPort target (Antigravity 2.40+)
+    assert.equal(isValidWorkbenchTarget(mkTarget('p1', `http://127.0.0.1:${port}/c/123`), origins, wsOrigin), true)
+    assert.equal(isValidWorkbenchTarget(mkTarget('p2', `http://localhost:${port}/c/123`), origins, wsOrigin), true)
+    // Accepts legacy HTTPS httpsPort target when present
+    const dualOrigins = [...origins, 'https://127.0.0.1:4370', 'https://localhost:4370']
+    assert.equal(isValidWorkbenchTarget(mkTarget('p3', 'https://127.0.0.1:4370/c/123'), dualOrigins, wsOrigin), true)
+    // Rejects foreign ports, hosts, or mismatched wsOrigin
+    assert.equal(isValidWorkbenchTarget(mkTarget('p4', `http://127.0.0.1:${port + 1}/c/123`), dualOrigins, wsOrigin), false)
+    assert.equal(isValidWorkbenchTarget(mkTarget('p5', `http://example.com:${port}/c/123`), dualOrigins, wsOrigin), false)
+    assert.equal(isValidWorkbenchTarget(mkTarget('p6', `http://127.0.0.1:${port}/c/123`, `ws://127.0.0.1:9999/devtools/page/p6`), dualOrigins, wsOrigin), false)
+    // Standalone null allows localhost HTTP/HTTPS
+    assert.equal(isValidWorkbenchTarget(mkTarget('p7', `http://127.0.0.1:${port + 99}/c/123`), null, wsOrigin), true)
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+    rmSync(tmp, { recursive: true, force: true })
+  }
 })

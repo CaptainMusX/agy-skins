@@ -5,16 +5,24 @@ import { createHash } from 'node:crypto'
 import { defaultPortFiles } from './cdp_notice.mjs'
 
 const FAST_TICK_MS = 250
-const STEADY_TICK_MS = 1500
-const LIST_CACHE_MS = 3000
+const STEADY_TICK_MS = 8000
+const LIST_CACHE_MS = 8000
 
-function isValidWorkbenchTarget(target, expectedOrigin, wsOrigin) {
+function matchesExpectedOrigins(origin, expectedOrigins) {
+  if (!expectedOrigins) return true
+  if (typeof expectedOrigins === 'string') return origin === expectedOrigins
+  if (expectedOrigins instanceof Set) return expectedOrigins.has(origin)
+  if (Array.isArray(expectedOrigins)) return expectedOrigins.includes(origin)
+  return false
+}
+
+export function isValidWorkbenchTarget(target, expectedOrigins, wsOrigin) {
   if (!target || target.type !== 'page' || typeof target.id !== 'string' || !target.id) return false
   if (!URL.canParse(target.url) || !URL.canParse(target.webSocketDebuggerUrl)) return false
   const parsedUrl = new URL(target.url)
   if (!['https:', 'http:'].includes(parsedUrl.protocol)) return false
   if (parsedUrl.hostname !== '127.0.0.1' && parsedUrl.hostname !== 'localhost') return false
-  if (expectedOrigin && parsedUrl.origin !== expectedOrigin) return false
+  if (!matchesExpectedOrigins(parsedUrl.origin, expectedOrigins)) return false
   const ws = new URL(target.webSocketDebuggerUrl)
   return ws.origin === wsOrigin && ws.pathname === `/devtools/page/${target.id}`
 }
@@ -30,12 +38,22 @@ export function createComposerOriginResolver(productRoots = [], env = process.en
       let hub
       try { hub = JSON.parse(readFileSync(join(root, 'daemon', `hub_${match[2]}.json`), 'utf8')) }
       catch { continue }
-      if (hub?.httpPort !== +match[2] || !Number.isInteger(hub.httpsPort) || hub.httpsPort < 1 || hub.httpsPort > 65535) continue
-      const origin = new URL(`https://127.0.0.1:${hub.httpsPort}`).origin
-      if (!session || session.address !== address || session.token !== token || session.origin !== origin || session.pid !== hub.pid) {
-        session = { address, token, origin, pid: hub.pid, verified: false, retryAt: 0, delay: 300 }
+      if (hub?.httpPort !== +match[2]) continue
+      const origins = [
+        new URL(`http://127.0.0.1:${hub.httpPort}`).origin,
+        new URL(`http://localhost:${hub.httpPort}`).origin
+      ]
+      if (Number.isInteger(hub.httpsPort) && hub.httpsPort >= 1 && hub.httpsPort <= 65535) {
+        origins.push(
+          new URL(`https://127.0.0.1:${hub.httpsPort}`).origin,
+          new URL(`https://localhost:${hub.httpsPort}`).origin
+        )
       }
-      if (session.verified) return origin
+      const originsKey = origins.join('|')
+      if (!session || session.address !== address || session.token !== token || session.originsKey !== originsKey || session.pid !== hub.pid) {
+        session = { address, token, origins, originsKey, pid: hub.pid, verified: false, retryAt: 0, delay: 300 }
+      }
+      if (session.verified) return session.origins
       if (now() < session.retryAt) return null
       try {
         const res = await fetch(`http://${match[1]}:${match[2]}/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary`, {
@@ -46,7 +64,7 @@ export function createComposerOriginResolver(productRoots = [], env = process.en
           signal: AbortSignal.timeout(3000)
         })
         await res.body?.cancel()
-        if (res.ok) { session.verified = true; return origin }
+        if (res.ok) { session.verified = true; return session.origins }
       } catch {}
       session.retryAt = now() + session.delay
       session.delay = Math.min(60_000, session.delay * 2)
@@ -185,14 +203,14 @@ export function startCdpInjector({
       const res = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000), redirect: 'error' })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const targets = await res.json()
-      const expectedOrigin = standalone ? null : await composerOrigin()
-      if (!standalone && !expectedOrigin) {
+      const expectedOrigins = standalone ? null : await composerOrigin()
+      if (!standalone && (!expectedOrigins || !expectedOrigins.length)) {
         cdpState = 'unverified'
         lastListAt = 0
         return []
       }
       const wsOrigin = new URL(`ws://127.0.0.1:${Number(port)}`).origin
-      cachedPages = (Array.isArray(targets) ? targets : []).filter(t => isValidWorkbenchTarget(t, expectedOrigin, wsOrigin))
+      cachedPages = (Array.isArray(targets) ? targets : []).filter(t => isValidWorkbenchTarget(t, expectedOrigins, wsOrigin))
       lastListAt = cachedPages.length > 0 ? Date.now() : 0
       activePort = Number(port)
       cdpState = 'ok'
@@ -212,7 +230,7 @@ export function startCdpInjector({
     }
   }
 
-  const applyToEntry = async (entry, { isPreview = false } = {}) => {
+  const applyToEntry = async (entry, { isPreview = false, payloadJson: sharedPayloadJson = null } = {}) => {
     if (!entry.context || !bundleSource) return false
     const run = expr => evaluate(entry, entry.context, expr)
     let state = await run(`globalThis.__agySkinsRuntime?.readState?.(${instanceTs}) ?? null`)
@@ -235,8 +253,7 @@ export function startCdpInjector({
       entry.lastPayload = ''
       entry.lastWasPreview = false
     }
-    const payload = getPayloadState()
-    const payloadJson = JSON.stringify(payload)
+    const payloadJson = sharedPayloadJson ?? JSON.stringify(getPayloadState())
     if (entry.lastPayload !== payloadJson || (!isPreview && entry.lastWasPreview)) {
       const ok = await run(`globalThis.__agySkinsRuntime?.apply?.(${payloadJson}, ${instanceTs}, ${Boolean(isPreview)}) ?? false`)
       if (ok === 'superseded') {
@@ -274,9 +291,11 @@ export function startCdpInjector({
         const usePreview = queuedPreview
         queuedPreview = true
         pushQueued = false
+        let sharedPayloadJson = null
         for (const entry of sockets.values()) {
           if (stopped) break
-          try { await applyToEntry(entry, { isPreview: usePreview }) } catch {}
+          if (!sharedPayloadJson) sharedPayloadJson = JSON.stringify(getPayloadState())
+          try { await applyToEntry(entry, { isPreview: usePreview, payloadJson: sharedPayloadJson }) } catch {}
         }
       } while (pushQueued && !stopped)
     } finally {
@@ -289,7 +308,7 @@ export function startCdpInjector({
   const nextTickDelay = () => {
     if (sockets.size === 0) return FAST_TICK_MS
     for (const entry of sockets.values()) {
-      if (!entry.lastPayload) return FAST_TICK_MS
+      if (!entry.lastPayload || !entry.context) return FAST_TICK_MS
     }
     return STEADY_TICK_MS
   }
@@ -304,11 +323,13 @@ export function startCdpInjector({
         consecutiveFailures++
         if (consecutiveFailures >= 3) onRuntimeClosed?.('DevToolsActivePort removed')
       }
+      let sharedPayloadJson = null
       for (const target of pages) {
         if (stopped) break
         try {
           const entry = sockets.get(target.id) || await connect(target)
-          await applyToEntry(entry, { isPreview: Boolean(entry.lastWasPreview) })
+          if (!sharedPayloadJson && entry.context) sharedPayloadJson = JSON.stringify(getPayloadState())
+          await applyToEntry(entry, { isPreview: Boolean(entry.lastWasPreview), payloadJson: sharedPayloadJson })
         } catch (err) {
           const existing = sockets.get(target.id)
           if (existing) retire(existing, target.id)

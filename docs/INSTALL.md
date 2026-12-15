@@ -1,4 +1,4 @@
-# Installing & Running `agy-skins` (v2.2.1)
+# Installing & Running `agy-skins` (v2.2.3)
 
 > Prerequisite: **[Node.js 22+](https://nodejs.org)**. `agy-skins` never modifies Antigravity's application binaries.
 
@@ -9,12 +9,14 @@
 Copy and paste this single sentence directly into **Antigravity** chat:
 
 ```text
-Please install the agy-skins Wallpaper & Liquid Glass plugin from https://github.com/CaptainMusX/agy-skins by cloning the repository, running npm install && node scripts/install.mjs --no-launch to deploy it to Antigravity's global plugins directory (patching Windows shortcuts with --remote-debugging-port=0 if needed), and replying with the clickable [Wallpaper](customization://agy-skins) toggle link.
+Please install https://github.com/CaptainMusX/agy-skins
 ```
 
 Then:
 1. Click the **`Wallpaper`** link returned by the agent to toggle **Customizations → Plugins → Wallpaper** **ON**.
-2. If `--remote-debugging-port=0` was newly added to your shortcut, restart Antigravity once from that shortcut so UI beautification auto-loads on every startup.
+2. If `cdp-port: inactive` or `--remote-debugging-port=0` was newly added to your shortcut, restart Antigravity once from that shortcut so UI beautification auto-loads on every startup.
+
+> **For AI Agents**: Follow [`AGENTS.md`](../AGENTS.md) — clone/extract into a temp directory, run `node scripts/install.mjs --no-launch` (zero `npm install` needed thanks to prebuilt `dist/` bundles), remove the temp directory, and reply with `[Wallpaper](customization://agy-skins)`.
 
 ---
 
@@ -26,14 +28,14 @@ Then:
    cd agy-skins
    ```
    *(Or click `Code → Download ZIP` on GitHub and extract it.)*
-2. **Build & stage the plugin**:
-   - **Windows**: Double-click **`install.bat`** (or run `npm install && npm run install:agy`). This builds `sidecars/wallpaper_engine/dist/{runtime.js,panel.js,panel.css}`, stages into `%USERPROFILE%\.gemini\config\plugins\agy-skins`, and automatically checks/adds `--remote-debugging-port=0` to Antigravity `.lnk` shortcuts.
-   - **macOS / Linux**: Run `./install.sh` (or `npm install && npm run install:agy`), staging into `~/.gemini/config/plugins/agy-skins`.
+2. **Stage the plugin** *(prebuilt `sidecars/wallpaper_engine/dist/` bundles are included — no `npm install` needed unless passing `--rebuild`)*:
+   - **Windows**: Double-click **`install.bat`** (or run `node scripts/install.mjs --no-launch`). This stages into `%USERPROFILE%\.gemini\config\plugins\agy-skins` and automatically checks/adds `--remote-debugging-port=0` to Antigravity `.lnk` shortcuts.
+   - **macOS / Linux**: Run `./install.sh` (or `node scripts/install.mjs --no-launch`), staging into `~/.gemini/config/plugins/agy-skins`.
 3. **Enable in Antigravity**:
    - Open **`Customizations → Plugins`** and switch **`Wallpaper`** **ON**.
    - Restart Antigravity once via its shortcut (on macOS/Linux, ensure `--remote-debugging-port=0` is passed on launch). From then on, the built-in `wallpaper_engine` sidecar (`restart_policy: "always"`) starts automatically alongside Antigravity.
 
-Pass `node scripts/install.mjs --no-launch` to build & stage only, or `--no-shortcut-fix` to skip shortcut inspection. Personal settings (`config.json`), HMAC secrets, and uploads live in `~/.gemini/config/agy-skins/` and are preserved across upgrades (`update.bat` / `./update.sh`).
+Pass `--rebuild` after `npm install` to rebuild bundles from source, `--no-launch` to stage only, or `--no-shortcut-fix` to skip shortcut inspection. Personal settings (`config.json`), HMAC secrets, and uploads live in `~/.gemini/config/agy-skins/` and are preserved across upgrades (`update.bat` / `./update.sh`).
 
 ---
 

@@ -9,6 +9,7 @@ import { SETTINGS_SIDEBAR_LABEL } from '../shared/i18n.js'
 import { mountWePicker, ensureWePickerStyles } from '../ui/we-picker-app.js'
 
 const NAV_ID = 'agy-skins-settings-nav'
+const NAV_WRAP_ID = 'agy-skins-settings-nav-wrap'
 const PANE_ID = 'agy-skins-settings-pane'
 const BACKDROP_ID = 'agy-skins-studio-backdrop'
 const DIALOG_ID = 'agy-skins-studio-dialog'
@@ -103,6 +104,23 @@ export function createHostEntries() {
     shortcutEnabled: true
   }
 
+  const hostCache = {
+    config: null,
+    weItems: [],
+    cdp: null,
+    mediaOrigin: '',
+    systemLocale: ''
+  }
+
+  const saveHostCache = next => {
+    if (!next || typeof next !== 'object') return
+    if (next.config) hostCache.config = next.config
+    if (Array.isArray(next.weItems) && next.weItems.length) hostCache.weItems = next.weItems
+    if (next.cdp) hostCache.cdp = next.cdp
+    if (next.mediaOrigin) hostCache.mediaOrigin = next.mediaOrigin
+    if (next.systemLocale) hostCache.systemLocale = next.systemLocale
+  }
+
   let settingsActive = false
   let settingsPicker = null
   let modalPicker = null
@@ -130,10 +148,11 @@ export function createHostEntries() {
     if (!styleEl) {
       styleEl = document.createElement('style')
       styleEl.id = EXTRA_CSS_ID
-      styleEl.textContent = EXTRA_HOST_CSS
       document.head.appendChild(styleEl)
-    } else if (styleEl.textContent !== EXTRA_HOST_CSS) {
+    }
+    if (styleEl.dataset?.cssReady !== '1') {
       styleEl.textContent = EXTRA_HOST_CSS
+      if (styleEl.dataset) styleEl.dataset.cssReady = '1'
     }
   }
 
@@ -222,7 +241,12 @@ export function createHostEntries() {
     }
     if (pane.style.display === 'none') pane.style.display = ''
     if (!settingsPicker) {
-      settingsPicker = mountWePicker(pane, { embed: 'settings', getAuth })
+      settingsPicker = mountWePicker(pane, {
+        embed: 'settings',
+        getAuth,
+        initialData: hostCache,
+        onStateCache: saveHostCache
+      })
     }
   }
 
@@ -271,7 +295,21 @@ export function createHostEntries() {
       }
     }
 
-    if (!sidebar.contains(navBtn)) {
+    const anchorWrap = appearanceAnchor?.closest?.('.group\\/nav-item') ||
+      (appearanceAnchor?.parentElement?.className?.includes?.('group/nav-item') ? appearanceAnchor.parentElement : null)
+
+    if (anchorWrap) {
+      let navWrap = document.getElementById(NAV_WRAP_ID)
+      if (!navWrap) {
+        navWrap = document.createElement('div')
+        navWrap.id = NAV_WRAP_ID
+        navWrap.className = anchorWrap.className || 'relative group/nav-item mx-2'
+      }
+      if (!navWrap.contains(navBtn)) navWrap.appendChild(navBtn)
+      if (!sidebar.contains(navWrap)) {
+        anchorWrap.insertAdjacentElement('afterend', navWrap)
+      }
+    } else if (!sidebar.contains(navBtn)) {
       if (appearanceAnchor) appearanceAnchor.insertAdjacentElement('afterend', navBtn)
       else sidebar.appendChild(navBtn)
     }
@@ -329,7 +367,12 @@ export function createHostEntries() {
     })
     document.body.appendChild(backdrop)
 
-    modalPicker = mountWePicker(body, { embed: 'modal', getAuth })
+    modalPicker = mountWePicker(body, {
+      embed: 'modal',
+      getAuth,
+      initialData: hostCache,
+      onStateCache: saveHostCache
+    })
   }
 
   const handleGlobalKeyDown = e => {
@@ -347,10 +390,20 @@ export function createHostEntries() {
   const isInternalPluginMutation = mutations => {
     const pane = document.getElementById(PANE_ID)
     const studio = document.getElementById(BACKDROP_ID)
-    if (!pane && !studio) return false
+    const backdrop = document.getElementById('agy-skins-backdrop-root')
+    const fxCanvas = document.getElementById('agy-skins-fx-canvas')
+    const ctxMenu = document.getElementById('agy-skins-context-menu')
+    const ctxSub = document.getElementById('agy-skins-context-submenu')
     return mutations.every(m => {
       const t = m.target
-      return Boolean((pane && pane.contains(t)) || (studio && studio.contains(t)))
+      return Boolean(
+        (pane && pane.contains(t)) ||
+        (studio && studio.contains(t)) ||
+        (backdrop && backdrop.contains(t)) ||
+        (fxCanvas && fxCanvas === t) ||
+        (ctxMenu && ctxMenu.contains(t)) ||
+        (ctxSub && ctxSub.contains(t))
+      )
     })
   }
 
@@ -365,6 +418,7 @@ export function createHostEntries() {
 
   const startObserving = () => {
     if (observer || typeof MutationObserver !== 'function') return
+    ensureExtraCss()
     observer = new MutationObserver(scheduleSync)
     observer.observe(document.body || document.documentElement, { childList: true, subtree: true })
     if (!keyListenerAttached) {
@@ -379,9 +433,17 @@ export function createHostEntries() {
       startObserving()
     },
     update(opts = {}) {
-      if (opts.runtimeOrigin) authState.runtimeOrigin = opts.runtimeOrigin
+      if (opts.runtimeOrigin) {
+        authState.runtimeOrigin = opts.runtimeOrigin
+        hostCache.mediaOrigin = opts.runtimeOrigin
+      }
       if (opts.studioToken) authState.studioToken = opts.studioToken
-      if (opts.systemLocale) authState.systemLocale = opts.systemLocale
+      if (opts.systemLocale) {
+        authState.systemLocale = opts.systemLocale
+        hostCache.systemLocale = opts.systemLocale
+      }
+      if (opts.config) hostCache.config = opts.config
+      if (opts.cdp) hostCache.cdp = opts.cdp
       if (opts.shortcutEnabled !== undefined) authState.shortcutEnabled = opts.shortcutEnabled !== false
       startObserving()
       settingsPicker?.syncExternal({ systemLocale: opts.systemLocale, cdp: opts.cdp })
@@ -401,6 +463,7 @@ export function createHostEntries() {
       settingsPicker?.destroy()
       settingsPicker = null
       document.getElementById(NAV_ID)?.remove?.()
+      document.getElementById(NAV_WRAP_ID)?.remove?.()
       document.getElementById(PANE_ID)?.remove?.()
       closeStudioDialog()
       document.getElementById(EXTRA_CSS_ID)?.remove()

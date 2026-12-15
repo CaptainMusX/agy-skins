@@ -9,6 +9,7 @@ import { ThemeWatcher, detectIsDark } from './theme-watcher.js'
 import { TitlebarController } from './titlebar-controller.js'
 import { HostEntries } from './host-entries.js'
 import { ContextMenuController } from './context-menu-controller.js'
+import { resolveLanguage } from '../shared/i18n.js'
 
 const OWNER = typeof __AGY_SKINS_OWNER__ === 'number' ? __AGY_SKINS_OWNER__ : Date.now()
 const HASH = typeof __AGY_SKINS_HASH__ === 'string' ? __AGY_SKINS_HASH__ : 'dev'
@@ -133,14 +134,17 @@ function createRuntime() {
     if (typeof document === 'undefined' || !document.body) return false
     const isDark = detectIsDark()
     currentIsDark = isDark
+    backdrop.setMediaSnapshot(nowPlaying)
+    const effectiveSlideMs = Number(cfg.pictureSlideSeconds) > 0
+      ? Math.round(Number(cfg.pictureSlideSeconds) * 1000)
+      : cfg.weSelection?.slideIntervalMs
     const coreKey = JSON.stringify({
       cfg,
       src: res.resolvedSrc || null,
       preview: res.previewUrl || null,
       sceneDir: res.scenePayload?.dir || null,
       weAssets: Boolean(res.scenePayload?.weAssetsAvailable),
-      isDark,
-      np: nowPlaying?.title || ''
+      isDark
     })
     if (coreKey === lastCoreVisualKey && (isPreview || !lastVisualWasPreview)) {
       return true
@@ -148,7 +152,6 @@ function createRuntime() {
     const active = cfg.wallpaperEnabled === true && Boolean(res.resolvedSrc)
     const sceneProps = buildFlatSceneProps(cfg)
 
-    backdrop.setMediaSnapshot(nowPlaying)
     backdrop.update({
       enabled: active,
       type: cfg.wallpaperType,
@@ -174,7 +177,7 @@ function createRuntime() {
       sceneVideoTexScale: cfg.sceneVideoTexScale,
       liveBootDelay: cfg.liveBootDelay,
       slides: res.slides,
-      slideIntervalMs: cfg.weSelection?.slideIntervalMs,
+      slideIntervalMs: effectiveSlideMs,
       transition: cfg.wallpaperTransition,
       transitionDir: cfg.wallpaperTransitionDir,
       transitionSpeed: cfg.wallpaperTransitionSpeed,
@@ -252,7 +255,11 @@ function createRuntime() {
       isDark
     })
     titlebar.update({ enabled: active, isDark })
-    contextMenu.update({ enabled: Boolean(active || cfg.glassEnabled !== false), isDark })
+    contextMenu.update({
+      enabled: Boolean(active || cfg.glassEnabled !== false),
+      isDark,
+      lang: resolveLanguage(cfg.uiLanguage || 'zh', lastPayload?.systemLocale || '')
+    })
     lastCoreVisualKey = coreKey
     lastVisualWasPreview = isPreview
     return true

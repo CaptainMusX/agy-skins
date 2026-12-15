@@ -51,8 +51,15 @@ test('createMediaServer enforces HMAC tokens, serves HTTP 206 ranges, WebWallGL,
     await server.start(0)
     assert.match(server.origin, /^http:\/\/127\.0\.0\.1:\d+$/)
 
-    // Signed media file 206 Range streaming
+    // Signed media file 206 Range streaming + ETag 304 conditional cache
     const signedUrl = server.fileUrl(mediaFile)
+    const fullRes = await fetch(signedUrl)
+    assert.equal(fullRes.status, 200)
+    const etag = fullRes.headers.get('etag')
+    assert.ok(etag)
+    const notModRes = await fetch(signedUrl, { headers: { 'If-None-Match': etag } })
+    assert.equal(notModRes.status, 304)
+
     const rangeRes = await fetch(signedUrl, { headers: { Range: 'bytes=4-9' } })
     assert.equal(rangeRes.status, 206)
     assert.equal(await rangeRes.text(), '456789')

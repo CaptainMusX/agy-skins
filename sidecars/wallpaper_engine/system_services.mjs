@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
@@ -14,6 +14,9 @@ const URL_TIMEOUT_MS = 30_000
 
 let fontCache = null
 let nowPlayingCache = { at: 0, value: null }
+let npWorker = null
+let npIdleTimer = null
+let npInFlight = null
 
 export function mediaKindForFile(filePath) {
   const ext = extname(filePath).toLowerCase()
@@ -279,24 +282,25 @@ export async function pickMediaFilesDialog({ title = 'Choose images or videos' }
   return { ok: false, error: 'Use file upload input on this platform.' }
 }
 
-export async function queryNowPlaying() {
-  if (process.platform !== 'win32') {
-    return { ok: false, error: 'system media integration is Windows-only' }
-  }
-  const now = Date.now()
-  if (nowPlayingCache.value && now - nowPlayingCache.at < 4000) {
-    return nowPlayingCache.value
-  }
-  const script = `
-    $ErrorActionPreference = 'Stop'
-    [void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
-    $manager = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync().GetAwaiter().GetResult()
+const NP_WORKER_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+[Console]::InputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+[void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
+$manager = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync().GetAwaiter().GetResult()
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  if ($line -eq 'EXIT') { break }
+  try {
     $session = $manager.GetCurrentSession()
-    if ($null -eq $session) { '{"ok":false}'; exit 0 }
+    if ($null -eq $session) {
+      [Console]::Out.WriteLine('{"ok":false}')
+      [Console]::Out.Flush()
+      continue
+    }
     $props = $session.TryGetMediaPropertiesAsync().GetAwaiter().GetResult()
     $info = $session.GetPlaybackInfo()
     $timeline = $session.GetTimelineProperties()
-    [pscustomobject]@{
+    $json = [pscustomobject]@{
       ok = $true
       title = $props.Title
       artist = $props.Artist
@@ -305,20 +309,122 @@ export async function queryNowPlaying() {
       position = [double]$timeline.Position.TotalSeconds
       duration = [double]$timeline.EndTime.TotalSeconds
     } | ConvertTo-Json -Compress
-  `
-  try {
-    const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      encoding: 'utf8', timeout: 8000, windowsHide: true
-    })
-    const line = stdout.trim().split(/\r?\n/).at(-1)
-    const result = line ? JSON.parse(line) : { ok: false }
-    nowPlayingCache = { at: Date.now(), value: result }
-    return result
-  } catch (err) {
-    const fallback = { ok: false, error: err?.message || 'no media session' }
-    nowPlayingCache = { at: Date.now(), value: fallback }
-    return fallback
+    [Console]::Out.WriteLine($json)
+    [Console]::Out.Flush()
+  } catch {
+    [Console]::Out.WriteLine('{"ok":false}')
+    [Console]::Out.Flush()
   }
+}
+`
+
+export function closeNowPlayingWorker() {
+  if (npIdleTimer) {
+    clearTimeout(npIdleTimer)
+    npIdleTimer = null
+  }
+  const w = npWorker
+  npWorker = null
+  if (!w) return
+  while (w.waiters.length) {
+    const fn = w.waiters.shift()
+    try { fn({ ok: false }) } catch {}
+  }
+  try { w.proc.stdin.end('EXIT\n') } catch {}
+  try { w.proc.kill() } catch {}
+}
+
+function ensureNpWorker() {
+  if (npWorker && !npWorker.proc.killed && npWorker.proc.exitCode === null) return npWorker
+  const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', NP_WORKER_SCRIPT], {
+    stdio: ['pipe', 'pipe', 'ignore'],
+    windowsHide: true
+  })
+  proc.unref?.()
+  const state = { proc, buf: '', waiters: [] }
+  proc.stdout.setEncoding('utf8')
+  proc.stdout.on('data', chunk => {
+    state.buf += chunk
+    let idx
+    while ((idx = state.buf.indexOf('\n')) !== -1) {
+      const line = state.buf.slice(0, idx).trim()
+      state.buf = state.buf.slice(idx + 1)
+      if (!line) continue
+      const waiter = state.waiters.shift()
+      if (waiter) {
+        try { waiter(JSON.parse(line)) } catch { waiter({ ok: false }) }
+      }
+    }
+  })
+  const cleanup = () => {
+    if (npWorker === state) npWorker = null
+    while (state.waiters.length) {
+      const fn = state.waiters.shift()
+      try { fn({ ok: false }) } catch {}
+    }
+  }
+  proc.on('exit', cleanup)
+  proc.on('error', cleanup)
+  npWorker = state
+  return state
+}
+
+function pollNpWorkerOnce() {
+  return new Promise(resolvePromise => {
+    const worker = ensureNpWorker()
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      closeNowPlayingWorker()
+      resolvePromise({ ok: false, error: 'media poll timeout' })
+    }, 3000)
+    timer.unref?.()
+    worker.waiters.push(res => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolvePromise(res || { ok: false })
+    })
+    try {
+      worker.proc.stdin.write('POLL\n')
+    } catch {
+      if (!settled) {
+        settled = true
+        clearTimeout(timer)
+        closeNowPlayingWorker()
+        resolvePromise({ ok: false })
+      }
+    }
+  })
+}
+
+export async function queryNowPlaying() {
+  if (process.platform !== 'win32') {
+    return { ok: false, error: 'system media integration is Windows-only' }
+  }
+  const now = Date.now()
+  if (nowPlayingCache.value && now - nowPlayingCache.at < 4000) {
+    return nowPlayingCache.value
+  }
+  if (npIdleTimer) clearTimeout(npIdleTimer)
+  npIdleTimer = setTimeout(() => closeNowPlayingWorker(), 60_000)
+  npIdleTimer.unref?.()
+  if (npInFlight) return await npInFlight
+  npInFlight = (async () => {
+    try {
+      const result = await pollNpWorkerOnce()
+      nowPlayingCache = { at: Date.now(), value: result }
+      return result
+    } catch (err) {
+      const fallback = { ok: false, error: err?.message || 'no media session' }
+      nowPlayingCache = { at: Date.now(), value: fallback }
+      return fallback
+    } finally {
+      npInFlight = null
+    }
+  })()
+  return await npInFlight
 }
 
 export function directorySize(dirPath) {

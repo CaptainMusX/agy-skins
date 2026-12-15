@@ -66,15 +66,15 @@ export async function callBackend(action, body = {}, auth = null) {
   return await res.json()
 }
 
-export function createPanelStore({ getAuth = null, embed = '' } = {}) {
+export function createPanelStore({ getAuth = null, embed = '', initialData = null, onStateCache = null } = {}) {
   const auth = () => (typeof getAuth === 'function' ? getAuth() : null)
   const state = {
     embed,
-    config: null,
-    weItems: [],
-    cdp: null,
-    mediaOrigin: '',
-    systemLocale: auth()?.systemLocale || globalThis.__AGY_SKINS_SYSTEM_LOCALE__ || '',
+    config: initialData?.config ? structuredClone(initialData.config) : null,
+    weItems: Array.isArray(initialData?.weItems) ? initialData.weItems : [],
+    cdp: initialData?.cdp || null,
+    mediaOrigin: initialData?.mediaOrigin || '',
+    systemLocale: initialData?.systemLocale || auth()?.systemLocale || globalThis.__AGY_SKINS_SYSTEM_LOCALE__ || '',
     tab: 'library',
     toast: null,
     scanning: false,
@@ -135,6 +135,16 @@ export function createPanelStore({ getAuth = null, embed = '' } = {}) {
     if (until > interactingUntil) interactingUntil = until
   }
 
+  const emitCache = () => {
+    onStateCache?.({
+      config: state.config,
+      weItems: state.weItems,
+      cdp: state.cdp,
+      mediaOrigin: state.mediaOrigin,
+      systemLocale: state.systemLocale
+    })
+  }
+
   const rpc = (action, body = {}) => callBackend(action, body, auth())
 
   const showToast = (message, kind = 'info') => {
@@ -166,13 +176,21 @@ export function createPanelStore({ getAuth = null, embed = '' } = {}) {
     if (initialLoading) return
     initialLoading = true
     try {
+      const prevConfigJson = state.config ? JSON.stringify(state.config) : ''
+      const prevItemsLen = state.weItems.length
+      const prevFirstPreview = state.weItems[0]?.previewUrl || ''
       const data = await rpc('get-state')
       if (data?.config) state.config = data.config
       if (Array.isArray(data?.weItems)) state.weItems = data.weItems
       if (data?.cdp) state.cdp = data.cdp
       if (data?.mediaOrigin) state.mediaOrigin = data.mediaOrigin
       if (data?.systemLocale) state.systemLocale = data.systemLocale
-      notify()
+      emitCache()
+      const changed = !prevConfigJson ||
+        JSON.stringify(state.config) !== prevConfigJson ||
+        state.weItems.length !== prevItemsLen ||
+        (state.weItems[0]?.previewUrl || '') !== prevFirstPreview
+      if (changed) notify()
       if (!state.weItems.length || state.weItems.every(i => !i.previewUrl && i.previewPath)) {
         void rescanLibrary()
       }
@@ -213,6 +231,7 @@ export function createPanelStore({ getAuth = null, embed = '' } = {}) {
       const res = await rpc('update-config', { patch: patchToSend, defer: true })
       if (res?.config && seq === mutationSeq) {
         state.config = res.config
+        emitCache()
       }
       if (deferFlushTimer) clearTimeout(deferFlushTimer)
       deferFlushTimer = setTimeout(() => {
@@ -225,6 +244,7 @@ export function createPanelStore({ getAuth = null, embed = '' } = {}) {
   const updateConfig = async (patch, { defer = false, rerender = true } = {}) => {
     if (!state.config || !patch || typeof patch !== 'object') return null
     state.config = { ...state.config, ...patch }
+    emitCache()
     const handledInProcess = Boolean(globalThis.__agySkinsRuntime?.previewConfig?.(state.config))
 
     if (defer) {
@@ -260,6 +280,7 @@ export function createPanelStore({ getAuth = null, embed = '' } = {}) {
       if (res?.config && seq === mutationSeq) {
         const selChanged = JSON.stringify(state.config.weSelection) !== JSON.stringify(res.config.weSelection)
         state.config = res.config
+        emitCache()
         if (rerender && selChanged) notify()
       }
     } catch (err) {
@@ -274,6 +295,7 @@ export function createPanelStore({ getAuth = null, embed = '' } = {}) {
     try {
       const res = await rpc('we-scan')
       if (Array.isArray(res?.items)) state.weItems = res.items
+      emitCache()
       if (res?.error) showToast(res.error, 'warn')
     } finally {
       state.scanning = false
@@ -287,7 +309,10 @@ export function createPanelStore({ getAuth = null, embed = '' } = {}) {
     try {
       await updateConfig({ wallpaperPaused: false }, { rerender: false })
       const res = await rpc('we-apply', { item })
-      if (res?.config) state.config = res.config
+      if (res?.config) {
+        state.config = res.config
+        emitCache()
+      }
     } finally {
       state.busyAction = ''
       notify()

@@ -192,6 +192,33 @@ test('GlassController syncs html + body attrs, --color-card, unified side panel 
     assert.equal(rootAttrs.has('data-agy-skins-active'), false)
     assert.equal(bodyAttrs.has('data-agy-skins-wallpaper'), false)
     assert.equal(rootAttrs.has('data-agy-skins-wallpaper'), false)
+
+    // Verify sidebarContentAlpha/Color, --we-sidebar-row-bg, and Settings zero-jank modal rules
+    ruleCalls.length = 0
+    gc.update({
+      enabled: true,
+      wallpaperEnabled: true,
+      glassEnabled: true,
+      glassMode: { sidebarContent: 'custom' },
+      sidebarContentAlpha: 40,
+      sidebarContentColor: '#e0f2fe',
+      isDark: false
+    })
+    assert.match(styleEl.textContent, /agySkinsModalIn/)
+    assert.match(styleEl.textContent, /\.settings-modal-container[\s\S]*backdrop-filter:\s*none/)
+    assert.match(styleEl.textContent, /--we-sidebar-row-bg:\s*rgba\(/)
+    // Subsequent update exercises CSSOM fast-path updates on rules 0 and 6
+    gc.update({
+      enabled: true,
+      wallpaperEnabled: true,
+      glassEnabled: true,
+      glassMode: { sidebarContent: 'custom' },
+      sidebarContentAlpha: 55,
+      sidebarContentColor: '#e0f2fe',
+      isDark: false
+    })
+    assert.match(mockRules[0].style.getPropertyValue('--we-sidebar-row-bg'), /^rgba\(/)
+    assert.match(mockRules[6].style.getPropertyValue('background-color'), /rgba\(/)
   } finally {
     globalThis.document = prevDoc
     globalThis.getComputedStyle = prevCs

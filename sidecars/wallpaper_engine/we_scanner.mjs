@@ -304,6 +304,19 @@ export async function readImageDimensions(filePath) {
         i += 2 + segLen
       }
     }
+    if (ext === '.webp' && slice.length >= 25 && slice.toString('ascii', 0, 4) === 'RIFF' && slice.toString('ascii', 8, 12) === 'WEBP') {
+      const chunk = slice.toString('ascii', 12, 16)
+      if (chunk === 'VP8 ' && slice.length >= 30) {
+        return { width: slice.readUInt16LE(26) & 0x3fff, height: slice.readUInt16LE(28) & 0x3fff }
+      }
+      if (chunk === 'VP8L' && slice.length >= 25) {
+        const bits = slice.readUInt32LE(21)
+        return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 }
+      }
+      if (chunk === 'VP8X' && slice.length >= 30) {
+        return { width: 1 + slice.readUIntLE(24, 3), height: 1 + slice.readUIntLE(27, 3) }
+      }
+    }
   } catch {
     return { width: 0, height: 0 }
   } finally {
@@ -580,20 +593,13 @@ export function computeContainersSignature(containers, extraDirs = []) {
   return hash.digest('hex')
 }
 
-function collectSyncSteamHints({ manualRoots = [], env = process.env, extraSteamProbes = [] } = {}) {
-  const probes = []
-  for (const envVar of [env.AGY_WE_STEAM_ROOT, env.DSH_WE_STEAM_ROOT]) {
-    if (typeof envVar === 'string' && envVar.trim()) {
-      for (const seg of envVar.split(/[,;]/)) {
-        const clean = seg.trim()
-        if (clean) probes.push(clean)
-      }
-    }
-  }
-  for (const extra of extraSteamProbes) {
-    if (extra) probes.push(extra)
-  }
+let driveProbeCache = { at: 0, probes: [], standaloneWeDirs: [] }
 
+function getDefaultDriveProbes() {
+  if (driveProbeCache.probes.length && Date.now() - driveProbeCache.at < 60_000) {
+    return driveProbeCache
+  }
+  const probes = []
   const standaloneWeDirs = []
   if (process.platform === 'win32') {
     for (let code = 67; code <= 90; code++) {
@@ -627,6 +633,27 @@ function collectSyncSteamHints({ manualRoots = [], env = process.env, extraSteam
       join(home, 'Library', 'Application Support', 'Steam')
     )
   }
+  driveProbeCache = { at: Date.now(), probes, standaloneWeDirs }
+  return driveProbeCache
+}
+
+function collectSyncSteamHints({ manualRoots = [], env = process.env, extraSteamProbes = [] } = {}) {
+  const probes = []
+  for (const envVar of [env.AGY_WE_STEAM_ROOT, env.DSH_WE_STEAM_ROOT]) {
+    if (typeof envVar === 'string' && envVar.trim()) {
+      for (const seg of envVar.split(/[,;]/)) {
+        const clean = seg.trim()
+        if (clean) probes.push(clean)
+      }
+    }
+  }
+  for (const extra of extraSteamProbes) {
+    if (extra) probes.push(extra)
+  }
+
+  const cachedDrives = getDefaultDriveProbes()
+  probes.push(...cachedDrives.probes)
+  const standaloneWeDirs = [...cachedDrives.standaloneWeDirs]
 
   const validManual = [
     ...(Array.isArray(manualRoots) ? manualRoots : []),

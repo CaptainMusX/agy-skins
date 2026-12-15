@@ -112,25 +112,8 @@ export class GlassController {
     this.lastMaterialKey = null
     this.lastRootKey = null
     this.lastPickerKey = null
-    this.seedKey = null
-    this.seedColors = { bg: null, sidebar: null, card: null }
     this.terminalObserver = null
     this.terminalRecords = new Map()
-  }
-
-  readHostSeeds(root) {
-    const key = `${document.body?.className || ''}:${root.style?.cssText || ''}`
-    if (this.seedKey === key && this.seedColors.bg) return this.seedColors
-    try {
-      const cs = getComputedStyle(root)
-      this.seedColors = {
-        bg: parseSerializedColor(cs.getPropertyValue('--background').trim()),
-        sidebar: parseSerializedColor(cs.getPropertyValue('--sidebar').trim()),
-        card: parseSerializedColor(cs.getPropertyValue('--card').trim())
-      }
-      this.seedKey = key
-    } catch {}
-    return this.seedColors
   }
 
   update(params = {}) {
@@ -338,12 +321,22 @@ export class GlassController {
       ? `blur(${rsBlurPx}px) saturate(${saturate}%) brightness(${isDark ? 1.04 : 1.01})`
       : 'none'
 
-    const leftRadius = cornerRadiusString(leftSidebarCornerRadius, leftSidebarSquareTL, leftSidebarSquareTR, leftSidebarSquareBR, leftSidebarSquareBL)
-    const rightRadius = cornerRadiusString(rightSidebarCornerRadius, rightSidebarSquareTL, rightSidebarSquareTR, rightSidebarSquareBR, rightSidebarSquareBL)
-
     const validAccent = /^#[0-9a-f]{6}$/i.test(accent || '') ? accent : '#4f8cff'
     const accentInk = weAccentInk(validAccent)
     const resolvedThinking = ['off', 'glass', 'native'].includes(thinkingMode) ? thinkingMode : 'glass'
+
+    const scCustom = modeCustom('sidebarContent') || Boolean(sidebarContentColor) || Number(sidebarContentAlpha) !== 20
+    const scColorClamped = weClampSurfaceColor(sidebarContentColor || globalColorRaw, isDark, rawFid)
+    const scAlpha = (pct(sidebarContentAlpha, 20) / 100) * (isDark ? 0.42 : 0.52)
+    const sidebarRowRestBg = scCustom && glassOn
+      ? `rgba(${scColorClamped.rgb}, ${scAlpha.toFixed(3)})`
+      : 'transparent'
+    const sidebarRowSelectedBg = scCustom && glassOn
+      ? `color-mix(in srgb, ${validAccent} 18%, rgba(${scColorClamped.rgb}, ${Math.min(0.85, scAlpha + 0.12).toFixed(3)}))`
+      : `color-mix(in srgb, ${validAccent} 14%, ${inner2})`
+
+    const leftRadius = cornerRadiusString(leftSidebarCornerRadius, leftSidebarSquareTL, leftSidebarSquareTR, leftSidebarSquareBR, leftSidebarSquareBL)
+    const rightRadius = cornerRadiusString(rightSidebarCornerRadius, rightSidebarSquareTL, rightSidebarSquareTR, rightSidebarSquareBR, rightSidebarSquareBL)
 
     const materialKey = JSON.stringify({
       active, wallpaperEnabled: Boolean(wallpaperEnabled), glassOn, isDark,
@@ -355,6 +348,7 @@ export class GlassController {
       leftSidebarTint, leftSidebarFrost, leftSidebarSheen, lsActive,
       titlebarTint, titlebarFrost, titlebarSheen, tbActive,
       rightSidebarTint, rightSidebarFrost, rsActive,
+      sidebarRowRestBg, sidebarRowSelectedBg,
       leftRadius, rightRadius, borderRgb, borderAlpha, highlightAlpha, sheenTop, shadowAlpha,
       validAccent, accentInk, resolvedThinking, floaterSolidBase: Boolean(floaterSolidBase),
       sidebarFullClear: Boolean(sidebarFullClear)
@@ -362,7 +356,6 @@ export class GlassController {
 
     if (this.lastMaterialKey === materialKey && this.styleEl.isConnected && (isPreview || this.lastRootKey === materialKey)) return
 
-    this.readHostSeeds(root)
     for (const target of [root, body]) {
       if (target?.getAttribute?.('data-agy-skins-active') !== 'true') target?.setAttribute?.('data-agy-skins-active', 'true')
       if (wallpaperEnabled) {
@@ -422,6 +415,7 @@ export class GlassController {
       '--we-titlebar-sheen': titlebarSheen,
       '--we-right-sidebar-tint': rightSidebarTint,
       '--we-right-sidebar-frost': rightSidebarFrost,
+      '--we-sidebar-row-bg': sidebarRowRestBg,
 
       '--we-border-rgb': borderRgb,
       '--we-border-alpha': String(borderAlpha.toFixed(3)),
@@ -511,7 +505,7 @@ export class GlassController {
       setRuleProp(this.rules.newChatBtn, 'border-color', borderColorCss)
       setRuleProp(this.rules.newChatBtn, 'box-shadow', bubbleShadow)
 
-      setRuleProp(this.rules.selectedRow, 'background-color', `color-mix(in srgb, ${validAccent} 14%, ${inner2})`)
+      setRuleProp(this.rules.selectedRow, 'background-color', sidebarRowSelectedBg)
       setRuleProp(this.rules.selectedRow, 'box-shadow', selectedRowShadow)
 
       setRuleProp(this.rules.composerCard, 'background-color', inputMajorTint)
@@ -632,7 +626,7 @@ body[data-agy-skins-active="true"] :is(.agy-sidebar-raised, [data-testid="new-co
 
 /* 6. Selected sidebar row */
 body[data-agy-skins-active="true"] .agy-sidebar-row[data-selected="true"] {
-  background-color: color-mix(in srgb, ${validAccent} 14%, ${inner2}) !important;
+  background-color: ${sidebarRowSelectedBg} !important;
   --row-bg: transparent !important;
   box-shadow: ${selectedRowShadow} !important;
 }
@@ -1035,6 +1029,48 @@ body[data-agy-skins-active="true"] :is(.xterm, .xterm-screen, .xterm-viewport) {
   background-color: var(--border, rgba(128, 136, 152, 0.25)) !important;
   opacity: 0.85 !important;
 }
+
+body[data-agy-skins-active="true"] .agy-sidebar-row:not([data-selected="true"]):not(:hover) {
+  background-color: var(--we-sidebar-row-bg, transparent);
+}
+
+@keyframes agySkinsModalIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes agySkinsModalOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+}
+
+/* Keep Settings glass steady without scale() + nested backdrop-filter RenderPass thrashing */
+body[data-agy-skins-active="true"] .settings-modal-container {
+  contain: layout paint;
+  transition: border-color 160ms ease, box-shadow 160ms ease !important;
+}
+body[data-agy-skins-active="true"] .settings-modal-container.animate-modalScaleIn {
+  animation: agySkinsModalIn 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
+}
+body[data-agy-skins-active="true"] .settings-modal-container.animate-modalScaleOut {
+  animation: agySkinsModalOut 140ms ease forwards !important;
+}
+body[data-agy-skins-active="true"] :is(.settings-modal-container, #agy-skins-studio-dialog) :is(.surface-opaque, .surface-glass, [role="listbox"], [role="menubar"]):not(.agy-skins-context-menu):not(.agy-skins-context-submenu) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
 `
     this.styleEl.textContent = css
     const cssRules = this.styleEl.sheet?.cssRules
@@ -1096,16 +1132,25 @@ body[data-agy-skins-active="true"] :is(.xterm, .xterm-screen, .xterm-viewport) {
       for (const entry of entries) {
         for (const node of entry.addedNodes || []) {
           if (node?.nodeType !== 1) continue
-          if (node.matches?.('.xterm') || node.querySelector?.('.xterm')) {
-            pendingRoots.add(node)
-          }
+          if (
+            node.id?.startsWith?.('agy-skins-') ||
+            node.classList?.contains?.('settings-modal-backdrop') ||
+            node.classList?.contains?.('agy-overlay') ||
+            node.hasAttribute?.('data-base-ui-portal')
+          ) continue
+          pendingRoots.add(node)
         }
       }
       if (!pendingRoots.size || rafId) return
       const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : cb => setTimeout(cb, 0)
       rafId = schedule(() => {
         rafId = 0
-        for (const root of pendingRoots) this.applyTerminalSurface(root)
+        for (const [term, rec] of this.terminalRecords) {
+          if (rec.host && !rec.host.isConnected) this.terminalRecords.delete(term)
+        }
+        for (const root of pendingRoots) {
+          if (root.isConnected) this.applyTerminalSurface(root)
+        }
         pendingRoots.clear()
       })
     })
@@ -1125,11 +1170,13 @@ body[data-agy-skins-active="true"] :is(.xterm, .xterm-screen, .xterm-viewport) {
       let rec = this.terminalRecords.get(terminal)
       if (!rec) {
         rec = {
-          terminal, addon,
+          host, terminal, addon,
           hostTheme: { ...(terminal.options?.theme || {}) },
           originalAlpha: terminal.options?.allowTransparency
         }
         this.terminalRecords.set(terminal, rec)
+      } else {
+        rec.host = host
       }
       try {
         terminal.options.allowTransparency = true

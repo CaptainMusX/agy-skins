@@ -37,8 +37,9 @@ export function ensureWePickerStyles(doc = document) {
     styleEl.dataset.plugin = 'agy-skins'
     doc.head.appendChild(styleEl)
   }
-  if (styleEl.textContent !== WE_PICKER_CSS) {
+  if (styleEl.dataset?.cssReady !== '1') {
     styleEl.textContent = WE_PICKER_CSS
+    if (styleEl.dataset) styleEl.dataset.cssReady = '1'
   }
   return styleEl
 }
@@ -72,12 +73,12 @@ function restoreFocusState(rootEl, snap) {
   }
 }
 
-export function mountWePicker(rootEl, { embed = 'settings', getAuth = null } = {}) {
+export function mountWePicker(rootEl, { embed = 'settings', getAuth = null, initialData = null, onStateCache = null } = {}) {
   if (!rootEl) throw new Error('mountWePicker requires a target root element')
   const doc = rootEl.ownerDocument || document
   ensureWePickerStyles(doc)
 
-  const store = createPanelStore({ getAuth, embed })
+  const store = createPanelStore({ getAuth, embed, initialData, onStateCache })
   const hostWrap = el('div', { className: 'we-picker', dataset: { weEmbed: embed } })
   const bumpInteract = () => store.markInteracting(650)
   hostWrap.addEventListener('pointerdown', bumpInteract, true)

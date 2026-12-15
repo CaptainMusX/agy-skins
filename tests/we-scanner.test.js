@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readWallpaperProject, readWeConfigMeta, scanWallpaperEngine, detectWeAssetsDirSync } from '../sidecars/wallpaper_engine/we_scanner.mjs'
+import { readWallpaperProject, readWeConfigMeta, scanWallpaperEngine, detectWeAssetsDirSync, readImageDimensions } from '../sidecars/wallpaper_engine/we_scanner.mjs'
 
 function makeMinimalPng(width, height) {
   const buf = Buffer.alloc(24)
@@ -242,6 +242,40 @@ test('detectWeAssetsDirSync resolves Wallpaper Engine assets synchronously via e
 
     const resolvedDirect = detectWeAssetsDirSync({ env: { AGY_WE_ASSETS_DIR: assetsDir } })
     assert.equal(resolvedDirect, assetsDir)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('readImageDimensions parses WebP VP8X and VP8L preview dimensions', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-webp-dims-'))
+  try {
+    // Minimal VP8X 1920x1080
+    const vp8x = Buffer.alloc(30)
+    vp8x.write('RIFF', 0, 'ascii')
+    vp8x.writeUInt32LE(22, 4)
+    vp8x.write('WEBP', 8, 'ascii')
+    vp8x.write('VP8X', 12, 'ascii')
+    vp8x.writeUInt32LE(10, 16)
+    vp8x.writeUIntLE(1920 - 1, 24, 3)
+    vp8x.writeUIntLE(1080 - 1, 27, 3)
+    const p1 = join(root, 'a.webp')
+    writeFileSync(p1, vp8x)
+    assert.deepEqual(await readImageDimensions(p1), { width: 1920, height: 1080 })
+
+    // Minimal VP8L 1280x720
+    const vp8l = Buffer.alloc(25)
+    vp8l.write('RIFF', 0, 'ascii')
+    vp8l.writeUInt32LE(17, 4)
+    vp8l.write('WEBP', 8, 'ascii')
+    vp8l.write('VP8L', 12, 'ascii')
+    vp8l.writeUInt32LE(5, 16)
+    vp8l[20] = 0x2f
+    const packed = ((1280 - 1) & 0x3fff) | (((720 - 1) & 0x3fff) << 14)
+    vp8l.writeUInt32LE(packed >>> 0, 21)
+    const p2 = join(root, 'b.webp')
+    writeFileSync(p2, vp8l)
+    assert.deepEqual(await readImageDimensions(p2), { width: 1280, height: 720 })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -301,6 +301,12 @@ test('fiber and editable helpers inspect React fibers and inputs accurately', ()
   const chk = new MockNode('INPUT')
   chk.type = 'checkbox'
   assert.equal(isEditableElement(chk), null)
+
+  // Minified wrapper (Antigravity 2.40 KG component) without optional flags in memoizedProps
+  function KG({ items: b, nativeOnly: c = false, allowNativeBrowserMenu: m = false }) {
+    return { b, c, m }
+  }
+  assert.equal(isQiFiber({ type: KG, memoizedProps: { items: [{ id: 'x', label: 'Copy' }], className: 'w-full' } }), true)
 })
 
 test('ContextMenuController handles empty/non-empty workbench Copy, Escape, and outside click', async () => {
@@ -488,6 +494,27 @@ test('ContextMenuController skips .xterm, shiftKey, and disabled state', () => {
     const evDisabled = makeEvent('contextmenu', { target: p, clientX: 50, clientY: 50 })
     env.win.dispatchEvent(evDisabled)
     assert.equal(evDisabled.defaultPrevented, false)
+  } finally {
+    ctrl.destroy()
+    env.restore()
+  }
+})
+
+test('ContextMenuController localizes built-in editable/workbench labels when lang is zh', () => {
+  const env = installDomEnv()
+  const ctrl = new ContextMenuController({ enabled: true, lang: 'zh' })
+  try {
+    const ta = new MockNode('TEXTAREA')
+    ta.value = 'abc'
+    env.body.appendChild(ta)
+
+    env.win.dispatchEvent(makeEvent('contextmenu', { target: ta, clientX: 40, clientY: 40 }))
+    const menu = env.doc.getElementById('agy-skins-context-menu')
+    const labels = menu.querySelectorAll('.agy-skins-ctx-item').map(b => b.textContent)
+    assert.ok(labels.some(t => t.includes('剪切')))
+    assert.ok(labels.some(t => t.includes('复制')))
+    assert.ok(labels.some(t => t.includes('粘贴')))
+    assert.ok(labels.some(t => t.includes('全选')))
   } finally {
     ctrl.destroy()
     env.restore()

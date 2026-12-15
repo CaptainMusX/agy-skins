@@ -1,4 +1,4 @@
-# `agy-skins` v2.2.1 安装与使用指南
+# `agy-skins` v2.2.3 安装与使用指南
 
 > 前置环境：安装 **[Node.js 22+](https://nodejs.org)**（安装时不修改 Antigravity 主程序任何二进制文件）。
 
@@ -6,15 +6,17 @@
 
 ## 1. 一句话丢给 Antigravity Agent 自动安装（推荐）
 
-直接复制下方提示词发送给你正在使用的 Antigravity Agent，它会自动完成克隆、依赖安装、插件部署与 Windows 快捷方式调试参数补齐：
+只需复制下方这一句发送给正在使用的 **Antigravity Agent**：
 
 ```text
-请帮我从 https://github.com/CaptainMusX/agy-skins 安装 agy-skins 壁纸与液态玻璃美化插件：克隆仓库到本地后执行 npm install && node scripts/install.mjs --no-launch 部署到 Antigravity 全局插件目录，检查并为我的 Antigravity 快捷方式补齐 --remote-debugging-port=0 参数，完成后给我可点击的 Wallpaper 插件开关链接。
+帮我安装 https://github.com/CaptainMusX/agy-skins
 ```
 
 完成后的最后一步：
 1. 点击 Agent 回复的 **`Wallpaper`** 链接，在 **Customizations → Plugins** 里打开开关；
-2. 若快捷方式是首次被加上 `--remote-debugging-port=0`，重启一次 Antigravity 即可永久自动随启动美化。
+2. 若输出提示 `cdp-port: inactive` 或快捷方式刚补齐 `--remote-debugging-port=0`，重启一次 Antigravity 即可永久自动随启动美化。
+
+> **Agent 开发者/执行指引**：按仓库根目录 [`AGENTS.md`](../AGENTS.md) 执行——克隆或下载解压到临时目录后直接运行 `node scripts/install.mjs --no-launch`（预构建产物已提交，无需 `npm install`），删除临时目录并回复 `[Wallpaper](customization://agy-skins)`。
 
 ---
 
@@ -27,14 +29,9 @@ cd agy-skins
 ```
 *(也可以直接点 GitHub 仓库绿色按钮 `Code → Download ZIP` 下载压缩包并解压)*
 
-### 第 2 步：运行安装脚本
-- **Windows**：直接双击根目录的 **`install.bat`**；或在终端运行：
-  ```bash
-  npm install
-  npm run install:agy
-  ```
-  脚本会自动构建 `runtime.js` / `panel.js`，部署到 `%USERPROFILE%\.gemini\config\plugins\agy-skins`，并自动检查桌面/开始菜单/任务栏中的 Antigravity 快捷方式，若缺少 `--remote-debugging-port=0` 则自动补齐。
-- **macOS / Linux**：终端运行 `./install.sh`（或 `npm install && npm run install:agy`），部署目标为 `~/.gemini/config/plugins/agy-skins`。
+### 第 2 步：运行安装脚本（预构建产物已就绪，通常无需 `npm install`）
+- **Windows**：直接双击根目录的 **`install.bat`**；或在终端运行 `node scripts/install.mjs --no-launch`，脚本会自动部署到 `%USERPROFILE%\.gemini\config\plugins\agy-skins`，并检查桌面/开始菜单/任务栏中的 Antigravity 快捷方式，缺少 `--remote-debugging-port=0` 时自动补齐。如修改过源码，可先 `npm install` 再附加 `--rebuild`。
+- **macOS / Linux**：终端运行 `./install.sh`（或 `node scripts/install.mjs --no-launch`），部署目标为 `~/.gemini/config/plugins/agy-skins`。
 
 ### 第 3 步：启用插件并生效
 1. 在 Antigravity 左侧点击 **`Customizations → Plugins`**，找到 **`Wallpaper`** 开启插件开关；

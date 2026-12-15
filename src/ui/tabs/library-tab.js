@@ -223,7 +223,14 @@ function renderPickerModal(store) {
     void store.updateConfig({ [field]: [...targetSet] }, { rerender: false })
   }
 
+  let gridObserver = null
+  const PAGE_SIZE = 72
+
   const renderGridCards = () => {
+    if (gridObserver) {
+      gridObserver.disconnect()
+      gridObserver = null
+    }
     const cfg = store.state.config || config
     gridHost.innerHTML = ''
     const filtered = filterItems()
@@ -256,8 +263,8 @@ function renderPickerModal(store) {
       return
     }
 
-    for (const item of filtered.slice(0, 220)) {
-      const selected = config.weSelection?.id === item.id || (config.wallpaperSource && config.wallpaperSource === item.mediaPath)
+    const appendCard = item => {
+      const selected = cfg.weSelection?.id === item.id || (cfg.wallpaperSource && cfg.wallpaperSource === item.mediaPath)
       const checked = isDraft ? draftSet.has(item.id) : batchSet.has(item.id)
       const card = el('div', {
         className: `we-picker__card ${!isDraft && selected ? 'we-picker__card--selected' : ''} ${checked ? 'we-picker__card--checked' : ''}`,
@@ -328,6 +335,44 @@ function renderPickerModal(store) {
       card.appendChild(el('div', { className: 'we-picker__card-title' }, item.title))
       gridHost.appendChild(card)
     }
+
+    let rendered = 0
+    let sentinel = null
+    const renderNextBatch = () => {
+      if (sentinel) {
+        sentinel.remove()
+        sentinel = null
+      }
+      const end = Math.min(filtered.length, rendered + PAGE_SIZE)
+      for (let i = rendered; i < end; i++) {
+        appendCard(filtered[i])
+      }
+      rendered = end
+      if (rendered < filtered.length) {
+        const remaining = filtered.length - rendered
+        sentinel = el('div', {
+          style: { gridColumn: '1 / -1', display: 'flex', justifyContent: 'center', padding: '10px 0' }
+        }, el('button', {
+          type: 'button',
+          className: 'we-picker__btn we-picker__btn--mini',
+          onClick: () => renderNextBatch()
+        }, isZh ? `继续加载更多（剩余 ${remaining}）` : `Load more (${remaining} left)`))
+        gridHost.appendChild(sentinel)
+        if (gridObserver) gridObserver.observe(sentinel)
+      } else if (gridObserver) {
+        gridObserver.disconnect()
+        gridObserver = null
+      }
+    }
+
+    if (filtered.length > PAGE_SIZE && typeof IntersectionObserver === 'function') {
+      gridObserver = new IntersectionObserver(entries => {
+        if (entries.some(e => e.isIntersecting)) {
+          renderNextBatch()
+        }
+      }, { rootMargin: '240px' })
+    }
+    renderNextBatch()
   }
   renderGridCards()
 

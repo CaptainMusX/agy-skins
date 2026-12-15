@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildAll, ROOT } from './build.mjs'
+import { buildAll, hasPrebuiltDist, ROOT } from './build.mjs'
 import { createCdpNoticeManager, defaultPortFiles } from '../sidecars/wallpaper_engine/cdp_notice.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -91,10 +91,23 @@ async function readMountedRuntimeHash(env, expectedHash) {
 }
 
 export async function installLocal(options = {}) {
+  const nodeMajor = Number(String(process.versions.node || '0').split('.')[0])
+  if (!Number.isFinite(nodeMajor) || nodeMajor < 22) {
+    throw new Error(`Node.js 22+ is required (detected v${process.versions.node})`)
+  }
   const env = options.env || process.env
   const noLaunch = options.noLaunch ?? process.argv.includes('--no-launch')
   const forceStandalone = options.launchStandalone ?? process.argv.includes('--standalone')
-  await buildAll()
+  const forceRebuild = options.rebuild ?? process.argv.includes('--rebuild')
+  const esbuildInstalled = existsSync(join(ROOT, 'node_modules', 'esbuild'))
+
+  let usedPrebuilt = false
+  if (forceRebuild || !hasPrebuiltDist() || esbuildInstalled) {
+    await buildAll()
+  } else {
+    usedPrebuilt = true
+    console.log('[agy-skins] using prebuilt dist bundles (pass --rebuild after npm install to rebuild from source)')
+  }
 
   const targetDir = options.targetDir || resolveInstallDir(env)
   const pluginsRoot = dirname(targetDir)
@@ -141,18 +154,37 @@ export async function installLocal(options = {}) {
   const manifest = JSON.parse(readFileSync(join(targetDir, 'plugin.json'), 'utf8'))
   console.log(`[agy-skins] installed v${manifest.version} -> ${targetDir}`)
 
+  let shortcutStatus = process.platform === 'win32' ? 'skipped' : 'not-applicable'
+  let shortcutsUpdated = 0
   if (process.platform === 'win32' && !options.targetDir && !options.skipShortcutFix && !process.argv.includes('--no-shortcut-fix')) {
     try {
       const cdpNotice = createCdpNoticeManager({ platform: process.platform, autoFixOnMissing: false })
       const st = await cdpNotice.checkShortcuts()
-      if (st === 'missing') {
+      if (st === 'ok' || st === 'configured') {
+        shortcutStatus = 'already-configured'
+        console.log('[agy-skins] windows-shortcuts: already configured with --remote-debugging-port=0')
+      } else if (st === 'missing') {
         const fixed = await cdpNotice.fixShortcuts()
-        if (fixed.updated > 0) {
-          console.log(`[agy-skins] patched ${fixed.updated} Windows Antigravity shortcut(s) with --remote-debugging-port=0`)
+        shortcutsUpdated = fixed.updated || 0
+        shortcutStatus = shortcutsUpdated > 0 ? 'patched' : 'missing'
+        if (shortcutsUpdated > 0) {
+          console.log(`[agy-skins] windows-shortcuts: patched ${shortcutsUpdated} shortcut(s) with --remote-debugging-port=0`)
+        } else {
+          console.log('[agy-skins] windows-shortcuts: missing (--remote-debugging-port=0 not applied)')
         }
+      } else {
+        shortcutStatus = String(st || 'unknown')
+        console.log(`[agy-skins] windows-shortcuts: ${shortcutStatus}`)
       }
-    } catch {}
+    } catch {
+      shortcutStatus = 'error'
+      console.log('[agy-skins] windows-shortcuts: check failed')
+    }
   }
+
+  const cdpActive = defaultPortFiles(env).some(p => existsSync(p))
+  console.log(`[agy-skins] cdp-port: ${cdpActive ? 'active' : 'inactive (restart Antigravity once via shortcut after enabling)'}`)
+  console.log('[agy-skins] enable-link: [Wallpaper](customization://agy-skins)')
 
   if (!noLaunch) {
     let expectedHash = ''
@@ -165,7 +197,7 @@ export async function installLocal(options = {}) {
     if (!forceStandalone) {
       let probe = await readMountedRuntimeHash(env, expectedHash)
       if (probe.cdpOpen && !probe.matched) {
-        const deadline = Date.now() + 4500
+        const deadline = Date.now() + 8000
         while (Date.now() < deadline) {
           await new Promise(r => setTimeout(r, 400))
           probe = await readMountedRuntimeHash(env, expectedHash)
@@ -192,7 +224,14 @@ export async function installLocal(options = {}) {
     }
   }
 
-  return { targetDir, version: manifest.version }
+  return {
+    targetDir,
+    version: manifest.version,
+    usedPrebuilt,
+    shortcutStatus,
+    shortcutsUpdated,
+    cdpActive
+  }
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)

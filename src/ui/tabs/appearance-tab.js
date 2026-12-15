@@ -424,8 +424,44 @@ function renderGlassSection(store) {
           checked: config.sidebarFollowGlobal !== false,
           onChange: v => void store.updateConfig({ sidebarFollowGlobal: v }, { rerender: false })
         }),
-        configSlider(store, 'sidebarAlpha', isZh ? '辅助侧栏透明度' : 'Aux sidebar transparency'),
-        configSlider(store, 'sidebarBlur', isZh ? '辅助侧栏模糊' : 'Aux sidebar blur'),
+        SliderRow({
+          label: isZh ? '辅助侧栏透明度' : 'Aux sidebar transparency',
+          min: PARAM_RANGES.sidebarAlpha.min,
+          max: PARAM_RANGES.sidebarAlpha.max,
+          step: 1,
+          unit: PARAM_RANGES.sidebarAlpha.unit || '%',
+          value: config.sidebarAlpha,
+          defaultValue: DEFAULT_CONFIG.sidebarAlpha,
+          onChange: v => void store.updateConfig({ sidebarAlpha: v, sidebarFollowGlobal: false, activePresetId: '' }, { defer: true, rerender: false }),
+          onCommit: v => {
+            const followChanged = store.state.config?.sidebarFollowGlobal !== false
+            void store.updateConfig({ sidebarAlpha: v, sidebarFollowGlobal: false, activePresetId: '' }, { defer: false, rerender: followChanged })
+          }
+        }),
+        SliderRow({
+          label: isZh ? '辅助侧栏模糊' : 'Aux sidebar blur',
+          min: PARAM_RANGES.sidebarBlur.min,
+          max: PARAM_RANGES.sidebarBlur.max,
+          step: 1,
+          unit: PARAM_RANGES.sidebarBlur.unit || 'px',
+          value: config.sidebarBlur,
+          defaultValue: DEFAULT_CONFIG.sidebarBlur,
+          onChange: v => void store.updateConfig({ sidebarBlur: v, sidebarFollowGlobal: false, activePresetId: '' }, { defer: true, rerender: false }),
+          onCommit: v => {
+            const followChanged = store.state.config?.sidebarFollowGlobal !== false
+            void store.updateConfig({ sidebarBlur: v, sidebarFollowGlobal: false, activePresetId: '' }, { defer: false, rerender: followChanged })
+          }
+        }),
+        swatchRow({
+          label: isZh ? '辅助侧栏底色' : 'Aux sidebar tint',
+          presets: GLASS_COLOR_PRESETS,
+          value: config.sidebarColor,
+          colorValue: config.sidebarColor || glassColor.light,
+          onPick: (c, defer) => {
+            const followChanged = !defer && store.state.config?.sidebarFollowGlobal !== false
+            void store.updateConfig({ sidebarColor: c, sidebarFollowGlobal: false, activePresetId: '' }, { defer, rerender: followChanged })
+          }
+        }),
         configSlider(store, 'sidebarContentAlpha', isZh ? '侧栏列表项底色浓度' : 'Sidebar row density'),
         swatchRow({
           label: isZh ? '侧栏列表项底色' : 'Sidebar row tint',

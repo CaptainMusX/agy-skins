@@ -1,4 +1,4 @@
-# Wallpaper Engine for Antigravity (`agy-skins` v2.2.1)
+# Wallpaper Engine for Antigravity (`agy-skins` v2.2.3)
 
 > Bring Wallpaper Engine (`Scene`, `Web`, `Video`, `Picture`), unified two-stage readability **iOS Liquid Glass**, frosted right-click context menus, typography customization, cursor FX, and 3D parallax to **Google Antigravity** — cleanly, natively, and without patching application binaries.
 
@@ -24,12 +24,18 @@
 Copy and paste this single sentence straight into **Antigravity** chat:
 
 ```text
-Please install the agy-skins Wallpaper & Liquid Glass plugin from https://github.com/CaptainMusX/agy-skins by cloning the repository, running npm install && node scripts/install.mjs --no-launch to deploy it to Antigravity's global plugins directory (patching Windows shortcuts with --remote-debugging-port=0 if needed), and replying with the clickable [Wallpaper](customization://agy-skins) toggle link.
+Please install https://github.com/CaptainMusX/agy-skins
 ```
 
 Once the agent finishes:
-1. Click the **`Wallpaper`** link to toggle **Customizations → Plugins → Wallpaper** **ON**;
-2. If `--remote-debugging-port=0` was newly added to your shortcut, restart Antigravity once from that shortcut. From then on, UI beautification starts automatically whenever Antigravity opens.
+1. Click the **`Wallpaper`** link returned by the agent to toggle **Customizations → Plugins → Wallpaper** **ON**;
+2. If `cdp-port: inactive` or `--remote-debugging-port=0` was newly added to your shortcut, restart Antigravity once from that shortcut. From then on, UI beautification starts automatically whenever Antigravity opens.
+
+> [!TIP]
+> **For AI Agents** *(see [`AGENTS.md`](./AGENTS.md) for exact shell snippets)*: Prebuilt production bundles (`sidecars/wallpaper_engine/dist/`) are already committed, so **no `npm install` is needed**:
+> 1. Verify `node -v` is `v22+`.
+> 2. Clone or download/extract this repository into a **temporary directory** (never into `~/.gemini/config/plugins/` or the user's project) and run `node scripts/install.mjs --no-launch`.
+> 3. Clean up the temporary directory, read `[agy-skins]` status lines from stdout, and reply to the user with the clickable `[Wallpaper](customization://agy-skins)` link (telling them to restart Antigravity once via its shortcut if `cdp-port: inactive` or `windows-shortcuts: patched`). Never edit `~/.gemini/config/config.json` manually.
 
 ---
 
@@ -41,9 +47,9 @@ Once the agent finishes:
    cd agy-skins
    ```
    *(Or click `Code → Download ZIP` on GitHub and extract it.)*
-2. **Build & install**:
-   - **Windows**: Double-click **`install.bat`** (or run `npm install && npm run install:agy`). It stages the plugin and automatically checks/adds `--remote-debugging-port=0` to Antigravity Windows `.lnk` shortcuts.
-   - **macOS / Linux**: Run `./install.sh` (or `npm install && npm run install:agy`).
+2. **Stage the plugin** *(prebuilt bundles are included — no `npm install` needed unless passing `--rebuild`)*:
+   - **Windows**: Double-click **`install.bat`** (or run `node scripts/install.mjs --no-launch`). It stages the plugin and automatically checks/adds `--remote-debugging-port=0` to Antigravity Windows `.lnk` shortcuts.
+   - **macOS / Linux**: Run `./install.sh` (or `node scripts/install.mjs --no-launch`).
 3. **Enable in Antigravity**:
    - Open **`Customizations → Plugins`** and switch **`Wallpaper`** **ON**;
    - Restart Antigravity once via its shortcut (on macOS/Linux, ensure `--remote-debugging-port=0` is included on launch).
@@ -54,7 +60,7 @@ See **[docs/INSTALL.md](./docs/INSTALL.md)** for troubleshooting and uninstall i
 
 | Component | Path | Purpose |
 | --- | --- | --- |
-| Antigravity Plugin Manifest | [`plugin.json`](./plugin.json) | Registers **`Wallpaper`** (`agy-skins`) v2.2.1 metadata |
+| Antigravity Plugin Manifest | [`plugin.json`](./plugin.json) | Registers **`Wallpaper`** (`agy-skins`) v2.2.3 metadata |
 | Sidecar & Standalone Daemon | [`sidecars/wallpaper_engine/server.mjs`](./sidecars/wallpaper_engine/server.mjs) | Hosts `sidecar_sdk` Aux UI, Studio API, CDP injector, rotation & media server |
 | Signed Media Origin | [`sidecars/wallpaper_engine/media_server.mjs`](./sidecars/wallpaper_engine/media_server.mjs) | HMAC-SHA256 range streaming + token-authenticated loopback `/studio-api/*` CORS |
 | Workshop Scanner | [`sidecars/wallpaper_engine/we_scanner.mjs`](./sidecars/wallpaper_engine/we_scanner.mjs) | Async Steam/Workshop discovery + `.pkg` / PNG / JPEG / GIF parsing |

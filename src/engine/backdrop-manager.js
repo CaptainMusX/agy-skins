@@ -102,6 +102,26 @@ export function normalizeMediaSource(input, type = 'image') {
 }
 
 /**
+ * Folds surface opacity into the top scrim veil so the wallpaper surface stays at
+ * opacity: 1 (enabling Viz DirectComposition / TextureDrawQuad promotion without
+ * per-frame offscreen RenderPasses or cross-layer transition bleed-through).
+ */
+export function computeScrimColor(isDark, occlusion = 25, opacity = 100) {
+  const alpha = clamp(opacity, 0, 100, 100) / 100
+  const beta = clamp(occlusion, 0, 100, 25) / 100
+  const veilAlpha = 1 - alpha * (1 - beta)
+  if (veilAlpha <= 0.0005) return 'transparent'
+  if (!isDark) {
+    return `rgba(255, 255, 255, ${Number(veilAlpha.toFixed(4))})`
+  }
+  const baseShare = ((1 - beta) * (1 - alpha)) / veilAlpha
+  const r = Math.round(10 * baseShare)
+  const g = Math.round(10 * baseShare)
+  const b = Math.round(12 * baseShare)
+  return `rgba(${r}, ${g}, ${b}, ${Number(veilAlpha.toFixed(4))})`
+}
+
+/**
  * Owns the wallpaper backdrop layers behind Antigravity, WebWallGL live iframe,
  * 7 switch transitions, pointer/wheel forwarding, power-pause policy, and the
  * Antigravity split-browser evenodd hole cutout.
@@ -133,11 +153,16 @@ export class BackdropManager {
     this.lastMaskColor = null
     this.mediaSnapshot = null
     this.holeObserver = null
+    this.holeSubtreeObserver = null
     this.holeResizeObserver = null
     this.observedHoleEl = null
+    this.holeRaf = null
+    this.lastClipPath = ''
     this.coldBootHandled = false
     this.bootDelayTimer = null
     this.lastPropSignature = ''
+    this.lastLiveOptSignature = ''
+    this.lastMediaSignature = ''
     this.lastPausedState = null
 
     this.handleSceneMessage = event => {
@@ -186,11 +211,14 @@ export class BackdropManager {
     this.root = document.getElementById(ROOT_ID) || document.createElement('div')
     this.root.id = ROOT_ID
     this.root.setAttribute('aria-hidden', 'true')
+    this.root.inert = true
+    this.root.setAttribute?.('inert', '')
     this.root.style.cssText = 'position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;contain:strict;'
     this.layers = document.createElement('div')
-    this.layers.style.cssText = 'position:absolute;inset:0;overflow:hidden;will-change:transform;'
+    this.layers.className = 'agy-skins-backdrop-layers'
+    this.layers.style.cssText = 'position:absolute;inset:0;overflow:hidden;'
     this.scrim = document.createElement('div')
-    this.scrim.style.cssText = 'position:absolute;inset:0;pointer-events:none;will-change:background-color;'
+    this.scrim.style.cssText = 'position:absolute;inset:0;pointer-events:none;'
     this.root.replaceChildren(this.layers, this.scrim)
     document.body.prepend(this.root)
     this.ensureListeners()
@@ -250,34 +278,74 @@ export class BackdropManager {
     }
   }
 
+  syncHoleSubtreeObserver() {
+    if (typeof document === 'undefined' || typeof MutationObserver !== 'function') return
+    const hasHole = document.body?.getAttribute?.('data-has-browser-hole') === 'true'
+    if (hasHole && !this.holeSubtreeObserver) {
+      this.holeSubtreeObserver = new MutationObserver(() => this.scheduleBrowserHoleSync())
+      this.holeSubtreeObserver.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['data-browser-hole'],
+        childList: true,
+        subtree: true
+      })
+    } else if (!hasHole && this.holeSubtreeObserver) {
+      this.holeSubtreeObserver.disconnect()
+      this.holeSubtreeObserver = null
+    }
+  }
+
+  scheduleBrowserHoleSync() {
+    if (this.holeRaf !== null) return
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      this.holeRaf = window.requestAnimationFrame(() => {
+        this.holeRaf = null
+        this.syncBrowserHole()
+      })
+    } else {
+      this.syncBrowserHole()
+    }
+  }
+
   ensureHoleWatcher() {
     if (typeof document === 'undefined' || typeof MutationObserver !== 'function' || this.holeObserver) return
-    this.holeObserver = new MutationObserver(() => this.syncBrowserHole())
+    this.holeObserver = new MutationObserver(() => {
+      this.syncHoleSubtreeObserver()
+      this.scheduleBrowserHoleSync()
+    })
     this.holeObserver.observe(document.body, {
       attributes: true,
-      attributeFilter: ['data-has-browser-hole', 'data-browser-hole'],
-      childList: true,
-      subtree: true
+      attributeFilter: ['data-has-browser-hole']
     })
+    this.syncHoleSubtreeObserver()
     if (typeof ResizeObserver === 'function') {
-      this.holeResizeObserver = new ResizeObserver(() => this.syncBrowserHole())
+      this.holeResizeObserver = new ResizeObserver(() => this.scheduleBrowserHoleSync())
     }
     if (typeof window !== 'undefined') {
-      window.addEventListener('resize', this.syncBrowserHoleBound = () => this.syncBrowserHole(), { passive: true })
+      window.addEventListener('resize', this.syncBrowserHoleBound = () => this.scheduleBrowserHoleSync(), { passive: true })
     }
   }
 
   syncBrowserHole() {
     if (!this.root || typeof document === 'undefined') return
+    const clearClip = () => {
+      if (this.holeResizeObserver && this.observedHoleEl) {
+        this.holeResizeObserver.disconnect()
+      }
+      this.observedHoleEl = null
+      if (this.lastClipPath !== '' || this.root.style?.clipPath) {
+        this.root.style.removeProperty('clip-path')
+        this.lastClipPath = ''
+      }
+    }
     if (this.currentOptions?.browserHoleCutout === false) {
-      this.root.style.removeProperty('clip-path')
+      clearClip()
       return
     }
     const hasHole = document.body?.getAttribute('data-has-browser-hole') === 'true'
     const holeEl = hasHole ? document.querySelector('[data-browser-hole]:not([data-browser-hole="false"])') : null
     if (!holeEl) {
-      this.observedHoleEl = null
-      this.root.style.removeProperty('clip-path')
+      clearClip()
       return
     }
     if (this.holeResizeObserver && this.observedHoleEl !== holeEl) {
@@ -287,14 +355,21 @@ export class BackdropManager {
     }
     const rect = holeEl.getBoundingClientRect?.()
     if (!rect || rect.width <= 1 || rect.height <= 1) {
-      this.root.style.removeProperty('clip-path')
+      if (this.lastClipPath !== '' || this.root.style?.clipPath) {
+        this.root.style.removeProperty('clip-path')
+        this.lastClipPath = ''
+      }
       return
     }
     const l = Math.max(0, Math.round(rect.left))
     const t = Math.max(0, Math.round(rect.top))
     const r = Math.max(l, Math.round(rect.right))
     const b = Math.max(t, Math.round(rect.bottom))
-    this.root.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}px ${t}px, ${r}px ${t}px, ${r}px ${b}px, ${l}px ${b}px, ${l}px ${t}px)`
+    const nextClip = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}px ${t}px, ${r}px ${t}px, ${r}px ${b}px, ${l}px ${b}px, ${l}px ${t}px)`
+    if (this.lastClipPath !== nextClip) {
+      this.root.style.clipPath = nextClip
+      this.lastClipPath = nextClip
+    }
   }
 
   postScene(message) {
@@ -329,10 +404,17 @@ export class BackdropManager {
     if (!this.sceneIframe) return
     const media = this.mediaSnapshot
     if (!media?.ok) {
+      if (this.lastMediaSignature === 'none') return
+      this.lastMediaSignature = 'none'
       this.postScene({ type: 'command', command: 'setMedia', args: [null] })
       return
     }
     const status = String(media.playing || '').toLowerCase()
+    const posBucket = Math.floor((Number(media.position) || 0) / 2)
+    const dur = Math.round(Number(media.duration) || 0)
+    const sig = JSON.stringify([media.title || '', media.artist || '', media.album || '', status, posBucket, dur])
+    if (sig === this.lastMediaSignature) return
+    this.lastMediaSignature = sig
     this.postScene({
       type: 'command',
       command: 'setMedia',
@@ -401,7 +483,7 @@ export class BackdropManager {
       browserHoleCutout, paused: Boolean(paused)
     }
 
-    this.updateScrim(isDark, occlusion)
+    this.updateScrim(isDark, occlusion, opacity)
     this.syncBrowserHole()
 
     if (key === this.currentKey && this.layer) {
@@ -416,17 +498,19 @@ export class BackdropManager {
     return true
   }
 
-  updateScrim(isDark, occlusion) {
-    const alpha = clamp(occlusion, 0, 100, 25) / 100
-    const color = isDark ? `rgba(0,0,0,${alpha})` : `rgba(255,255,255,${alpha})`
-    if (this.lastMaskColor !== color) this.scrim.style.backgroundColor = color
-    this.lastMaskColor = color
+  updateScrim(isDark, occlusion, opacity = 100) {
+    const color = computeScrimColor(isDark, occlusion, opacity)
+    if (!this.scrim) return
+    if (this.lastMaskColor !== color) {
+      this.scrim.style.backgroundColor = color
+      this.lastMaskColor = color
+    }
   }
 
   buildLayer() {
     const layer = document.createElement('div')
     layer.className = 'agy-skins-backdrop-layer'
-    layer.style.cssText = 'position:absolute;inset:0;overflow:hidden;opacity:0;'
+    layer.style.cssText = 'position:absolute;inset:0;overflow:hidden;opacity:0;background-color:#0a0a0c;'
     const surface = document.createElement('div')
     surface.className = 'agy-skins-backdrop-surface'
     surface.style.cssText = 'position:absolute;inset:0;transform-origin:center;'
@@ -454,15 +538,15 @@ export class BackdropManager {
     const posX = clamp(options.layerPositionX, 0, 100, 50)
     const posY = clamp(options.layerPositionY, 0, 100, 50)
     const layerScalePct = clamp(options.layerScale, 50, 150, 100)
-    const opacityPct = clamp(options.opacity, 0, 100, 100)
     const objectFit = options.fit === 'center' ? 'none' : (options.fit || 'cover')
     const sound = Boolean(options.sound)
     const volumePct = clamp(options.volume, 0, 100, 100)
     const playbackRate = clamp(options.playbackRate, 0.25, 2, 1)
     const loop = options.loop !== false
+    const isDark = options.isDark !== false
     const media = layer._media
     const posterCount = layer._poster?.childElementCount ?? 0
-    const optKey = `${blur}|${brightness}|${contrast}|${saturate}|${posX}|${posY}|${layerScalePct}|${Boolean(options.flip)}|${opacityPct}|${objectFit}|${sound}|${volumePct}|${playbackRate}|${loop}|${media.childElementCount}|${posterCount}`
+    const optKey = `${blur}|${brightness}|${contrast}|${saturate}|${posX}|${posY}|${layerScalePct}|${Boolean(options.flip)}|${isDark}|${objectFit}|${sound}|${volumePct}|${playbackRate}|${loop}|${media.childElementCount}|${posterCount}`
     if (layer._lastOptKey === optKey) return
     layer._lastOptKey = optKey
 
@@ -479,8 +563,11 @@ export class BackdropManager {
     const scale = layerScalePct / 100
     const flip = options.flip ? ' scaleX(-1)' : ''
     layer.style.transform = 'none'
-    surface.style.transform = `translate3d(${x.toFixed(2)}%, ${y.toFixed(2)}%, 0) scale(${scale.toFixed(3)})${flip}`
-    surface.style.opacity = String(opacityPct / 100)
+    layer.style.backgroundColor = isDark ? '#0a0a0c' : '#ffffff'
+    surface.style.transform = (posX === 50 && posY === 50 && layerScalePct === 100 && !options.flip)
+      ? 'none'
+      : `translate3d(${x.toFixed(2)}%, ${y.toFixed(2)}%, 0) scale(${scale.toFixed(3)})${flip}`
+    surface.style.opacity = '1'
     media.style.opacity = '1'
     for (const posterImg of (layer._poster?.querySelectorAll?.('img') || [])) {
       posterImg.style.objectFit = objectFit
@@ -494,10 +581,12 @@ export class BackdropManager {
     if (video) {
       video.style.objectFit = objectFit
       video.style.objectPosition = 'center'
-      video.muted = !sound
-      video.volume = volumePct / 100
-      video.playbackRate = playbackRate
-      video.loop = loop
+      const wantMuted = !sound
+      if (video.muted !== wantMuted) video.muted = wantMuted
+      const wantVol = volumePct / 100
+      if (Math.abs((video.volume ?? 1) - wantVol) > 1e-4) video.volume = wantVol
+      if (video.playbackRate !== playbackRate) video.playbackRate = playbackRate
+      if (video.loop !== loop) video.loop = loop
     }
   }
 
@@ -575,7 +664,7 @@ export class BackdropManager {
       let index = 0
       const interval = clamp(options.slideIntervalMs, 1000, 24 * 60 * 60 * 1000, 60_000)
       layer._slideTimer = setInterval(() => {
-        if (this.currentKey !== key) return
+        if (this.currentKey !== key || this.pauseReasons.size > 0 || (typeof document !== 'undefined' && document.hidden)) return
         index += 1
         const incoming = index % 2 === 0 ? first : second
         const outgoing = index % 2 === 0 ? second : first
@@ -652,6 +741,8 @@ export class BackdropManager {
     this.liveFailed = false
     this.lastPausedState = null
     this.lastPropSignature = ''
+    this.lastLiveOptSignature = ''
+    this.lastMediaSignature = ''
     this.sceneProject = project
     this.sceneType = options.type
     if (layer._poster) {
@@ -733,11 +824,19 @@ export class BackdropManager {
     if (!this.sceneIframe || !this.currentOptions) return
     const options = this.currentOptions
     const volume = options.sound ? clamp(options.volume, 0, 100, 100) / 100 : 0
-    this.postScene({ type: 'command', command: 'setFit', args: [toSceneFit(options.fit)] })
-    this.postScene({ type: 'command', command: 'setSceneFps', args: [Number(options.sceneLiveFps) || 30] })
-    this.postScene({ type: 'command', command: 'setRenderDpr', args: [Number(options.sceneRenderDpr) || 0] })
-    this.postScene({ type: 'command', command: 'setVolume', args: [volume] })
-    this.postScene({ type: 'command', command: 'setQuality', args: [{ autoQuality: options.sceneAutoQuality !== false }] })
+    const fit = toSceneFit(options.fit)
+    const fps = Number(options.sceneLiveFps) || 30
+    const dpr = Number(options.sceneRenderDpr) || 0
+    const autoQuality = options.sceneAutoQuality !== false
+    const liveSig = `${fit}|${fps}|${dpr}|${volume.toFixed(3)}|${autoQuality}`
+    if (forceProps || liveSig !== this.lastLiveOptSignature) {
+      this.lastLiveOptSignature = liveSig
+      this.postScene({ type: 'command', command: 'setFit', args: [fit] })
+      this.postScene({ type: 'command', command: 'setSceneFps', args: [fps] })
+      this.postScene({ type: 'command', command: 'setRenderDpr', args: [dpr] })
+      this.postScene({ type: 'command', command: 'setVolume', args: [volume] })
+      this.postScene({ type: 'command', command: 'setQuality', args: [{ autoQuality }] })
+    }
     const props = options.sceneProps || options.userProps
     if (props && typeof props === 'object') {
       const keys = Object.keys(props)
@@ -908,7 +1007,10 @@ export class BackdropManager {
     this.currentKey = null
     this.sceneIframe = null
     this.lastPropSignature = ''
+    this.lastLiveOptSignature = ''
+    this.lastMediaSignature = ''
     this.lastPausedState = null
+    this.lastClipPath = ''
     if (typeof document !== 'undefined') {
       document.body?.removeAttribute?.('data-agy-skins-wallpaper')
     }
@@ -920,6 +1022,14 @@ export class BackdropManager {
 
   destroy() {
     this.hide()
+    if (this.holeRaf !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(this.holeRaf)
+    }
+    this.holeRaf = null
+    if (this.holeSubtreeObserver) {
+      this.holeSubtreeObserver.disconnect()
+      this.holeSubtreeObserver = null
+    }
     if (this.pointerInitialized && typeof window !== 'undefined') {
       window.removeEventListener('pointermove', this.onPointerMove, { capture: true })
       window.removeEventListener('pointerdown', this.onPointerDown, { capture: true })

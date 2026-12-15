@@ -4,7 +4,7 @@
  */
 import { mountWePicker } from './we-picker-app.js'
 
-const mountNode = document.getElementById('app')
+const mountNode = document.getElementById('app') || document.getElementById('agy-skins-root')
 if (mountNode) {
   const mode = window.__AGY_SKINS_HOST_MODE__ || 'studio'
   mountWePicker(mountNode, {

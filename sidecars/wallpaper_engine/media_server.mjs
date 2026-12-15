@@ -94,7 +94,7 @@ export function safeChild(rootDir, relPath) {
     if (lst.isSymbolicLink() || !lst.isFile()) {
       return { ok: false, status: 404, error: 'file missing' }
     }
-    return { ok: true, path: candidate, size: lst.size }
+    return { ok: true, path: candidate, size: lst.size, mtimeMs: lst.mtimeMs }
   } catch {
     return { ok: false, status: 404, error: 'file missing' }
   }
@@ -118,14 +118,18 @@ export function parseRange(header, size) {
   return [start, Math.min(end, size - 1)]
 }
 
-function serveFile(req, res, filePath, size, { cache = 'no-store', cors = false } = {}) {
+function serveFile(req, res, filePath, size, { cache = 'no-store', cors = false, mtimeMs = 0 } = {}) {
   const contentType = MIME_TYPES[extname(filePath).toLowerCase()] || 'application/octet-stream'
+  const etag = mtimeMs > 0 ? `W/"${size.toString(16)}-${Math.trunc(mtimeMs).toString(16)}"` : null
   const headers = {
     'Accept-Ranges': 'bytes',
     'Cache-Control': cache,
     'X-Content-Type-Options': 'nosniff',
     'Cross-Origin-Resource-Policy': 'cross-origin',
     'Content-Type': contentType
+  }
+  if (etag && cache !== 'no-store') {
+    headers.ETag = etag
   }
   if (cors) {
     headers['Access-Control-Allow-Origin'] = '*'
@@ -134,6 +138,11 @@ function serveFile(req, res, filePath, size, { cache = 'no-store', cors = false 
   }
   const range = parseRange(req.headers.range, size)
   if (!range) {
+    if (etag && cache !== 'no-store' && req.headers['if-none-match'] === etag) {
+      res.writeHead(304, headers)
+      res.end()
+      return
+    }
     headers['Content-Length'] = String(size)
     res.writeHead(200, headers)
     if (req.method === 'HEAD') {
@@ -144,7 +153,7 @@ function serveFile(req, res, filePath, size, { cache = 'no-store', cors = false 
       res.end()
       return
     }
-    const stream = createReadStream(filePath)
+    const stream = createReadStream(filePath, { highWaterMark: 256 * 1024 })
     res.on('close', () => stream.destroy())
     stream.on('error', () => { if (!res.destroyed) res.destroy() })
     stream.pipe(res)
@@ -158,7 +167,7 @@ function serveFile(req, res, filePath, size, { cache = 'no-store', cors = false 
     res.end()
     return
   }
-  const stream = createReadStream(filePath, { start, end })
+  const stream = createReadStream(filePath, { start, end, highWaterMark: 256 * 1024 })
   res.on('close', () => stream.destroy())
   stream.on('error', () => { if (!res.destroyed) res.destroy() })
   stream.pipe(res)
@@ -330,7 +339,7 @@ export function createMediaServer({
           sendAssetJson(resolvedAsset.status, { error: resolvedAsset.error })
           return
         }
-        serveFile(req, res, resolvedAsset.path, resolvedAsset.size, { cache: 'private, max-age=3600', cors: true })
+        serveFile(req, res, resolvedAsset.path, resolvedAsset.size, { cache: 'private, max-age=3600', cors: true, mtimeMs: resolvedAsset.mtimeMs })
         return
       }
 
@@ -381,7 +390,7 @@ export function createMediaServer({
           return
         }
         const cache = /\.(json|html?)$/i.test(resolved.path) ? 'no-store' : 'private, max-age=300'
-        serveFile(req, res, resolved.path, resolved.size, { cache, cors: true })
+        serveFile(req, res, resolved.path, resolved.size, { cache, cors: true, mtimeMs: resolved.mtimeMs })
         return
       }
 
@@ -406,7 +415,7 @@ export function createMediaServer({
           res.end('{"error":"file missing"}')
           return
         }
-        serveFile(req, res, rawFile, st.size, { cache: 'private, max-age=3600', cors: true })
+        serveFile(req, res, rawFile, st.size, { cache: 'private, max-age=3600', cors: true, mtimeMs: st.mtimeMs })
         return
       }
 
@@ -425,7 +434,7 @@ export function createMediaServer({
         }
         const ext = extname(resolved.path).toLowerCase()
         const cache = ext === '.js' || ext === '.mjs' ? 'public, max-age=31536000, immutable' : 'no-store'
-        serveFile(req, res, resolved.path, resolved.size, { cache, cors: true })
+        serveFile(req, res, resolved.path, resolved.size, { cache, cors: true, mtimeMs: resolved.mtimeMs })
         return
       }
 
