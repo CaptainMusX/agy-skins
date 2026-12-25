@@ -317,7 +317,7 @@ function renderGlassSection(store) {
       title: t('sectionGlass'),
       open,
       onToggle: () => toggleSection(store, 'glassUi'),
-      resetBtn: moduleResetButton({ onClick: () => store.resetModule('glass') })
+      resetBtn: moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('glass') })
     }),
     open ? [
       switchRow({
@@ -337,6 +337,7 @@ function renderGlassSection(store) {
           presets: GLASS_COLOR_PRESETS,
           value: glassColor.light,
           colorValue: glassColor.light,
+          customTitle: t('customColorTitle'),
           onPick: (c, defer) => void store.updateConfig({ glassColor: { ...(store.state.config?.glassColor || glassColor), light: c }, activePresetId: '' }, { defer, rerender: false })
         }),
         swatchRow({
@@ -344,6 +345,7 @@ function renderGlassSection(store) {
           presets: GLASS_COLOR_PRESETS,
           value: glassColor.dark,
           colorValue: glassColor.dark,
+          customTitle: t('customColorTitle'),
           onPick: (c, defer) => void store.updateConfig({ glassColor: { ...(store.state.config?.glassColor || glassColor), dark: c }, activePresetId: '' }, { defer, rerender: false })
         })
       ] : swatchRow({
@@ -351,6 +353,7 @@ function renderGlassSection(store) {
         presets: GLASS_COLOR_PRESETS,
         value: glassColor.light,
         colorValue: glassColor.light,
+        customTitle: t('customColorTitle'),
         onPick: (c, defer) => void store.updateConfig({ glassColor: { light: c, dark: c }, activePresetId: '' }, { defer, rerender: false })
       }),
       configSlider(store, 'panelGlass', t('panelGlass')),
@@ -413,6 +416,7 @@ function renderGlassSection(store) {
           value: config.conversationColor,
           colorValue: config.conversationColor || glassColor.light,
           autoBtn: autoFollowBtn('conversation', 'conversationColor'),
+          customTitle: t('customColorTitle'),
           onPick: (c, defer) => withSurfaceCustom('conversation', { conversationColor: c }, { defer, rerender: false })
         }),
         surfaceSlider('leftSidebar', 'leftSidebarTransparency', isZh ? '左侧栏透明度' : 'Left sidebar transparency'),
@@ -457,6 +461,7 @@ function renderGlassSection(store) {
           presets: GLASS_COLOR_PRESETS,
           value: config.sidebarColor,
           colorValue: config.sidebarColor || glassColor.light,
+          customTitle: t('customColorTitle'),
           onPick: (c, defer) => {
             const followChanged = !defer && store.state.config?.sidebarFollowGlobal !== false
             void store.updateConfig({ sidebarColor: c, sidebarFollowGlobal: false, activePresetId: '' }, { defer, rerender: followChanged })
@@ -469,6 +474,7 @@ function renderGlassSection(store) {
           value: config.sidebarContentColor,
           colorValue: config.sidebarContentColor || glassColor.light,
           autoBtn: autoFollowBtn('sidebarContent', 'sidebarContentColor'),
+          customTitle: t('customColorTitle'),
           onPick: (c, defer) => withSurfaceCustom('sidebarContent', { sidebarContentColor: c }, { defer, rerender: false })
         }),
         surfaceSlider('settingsWindow', 'settingsWindowTransparency', isZh ? '设置弹窗透明度' : 'Settings transparency'),
@@ -479,6 +485,7 @@ function renderGlassSection(store) {
           value: config.settingsWindowColor,
           colorValue: config.settingsWindowColor || glassColor.light,
           autoBtn: autoFollowBtn('settingsWindow', 'settingsWindowColor'),
+          customTitle: t('customColorTitle'),
           onPick: (c, defer) => withSurfaceCustom('settingsWindow', { settingsWindowColor: c }, { defer, rerender: false })
         })
       ) : null
@@ -545,7 +552,7 @@ function renderFontSection(store) {
       title: t('sectionTypography'),
       open,
       onToggle: () => toggleSection(store, 'font'),
-      resetBtn: moduleResetButton({ onClick: () => store.resetModule('font') })
+      resetBtn: moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('font') })
     }),
     open ? [
       switchRow({
@@ -807,7 +814,7 @@ export function renderAppearanceTab(store) {
     el('div', { className: 'we-picker__section' },
       sectionHead({
         title: isZh ? '主题跟随' : 'Theme Follow',
-        resetBtn: moduleResetButton({ onClick: () => store.resetModule('theme') })
+        resetBtn: moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('theme') })
       }),
       switchRow({
         label: isZh ? '从当前壁纸自动取色作为强调色' : 'Extract accent color from wallpaper',
@@ -822,7 +829,7 @@ export function renderAppearanceTab(store) {
         title: isZh ? '细节' : 'Details',
         open: store.state.sectionsOpen.detail !== false,
         onToggle: () => toggleSection(store, 'detail'),
-        resetBtn: moduleResetButton({ onClick: () => store.resetModule('detail') })
+        resetBtn: moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('detail') })
       }),
       store.state.sectionsOpen.detail !== false ? [
         configSlider(store, 'glassBorder', t('glassBorder')),
@@ -842,7 +849,7 @@ export function renderAppearanceTab(store) {
         title: isZh ? '侧边栏圆角' : 'Sidebar Corners',
         open: store.state.sectionsOpen.corners !== false,
         onToggle: () => toggleSection(store, 'corners'),
-        resetBtn: moduleResetButton({ onClick: () => store.resetModule('corners') })
+        resetBtn: moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('corners') })
       }),
       store.state.sectionsOpen.corners !== false ? [
         segRow({
@@ -870,7 +877,7 @@ export function renderAppearanceTab(store) {
         title: isZh ? '全局 UI 配色' : 'Global UI Colors',
         open: store.state.sectionsOpen.uiColor === true,
         onToggle: () => toggleSection(store, 'uiColor'),
-        resetBtn: moduleResetButton({ onClick: () => store.resetModule('uiColor') })
+        resetBtn: moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('uiColor') })
       }),
       store.state.sectionsOpen.uiColor === true ? [
         swatchRow({
@@ -879,6 +886,7 @@ export function renderAppearanceTab(store) {
           presets: ACCENT_PRESETS,
           value: config.accent || '#4f8cff',
           colorValue: COLOR_HEX_RE.test(config.accent || '') ? config.accent : '#4f8cff',
+          customTitle: t('customColorTitle'),
           onPick: (c, defer) => void store.updateConfig({ accent: c }, { defer, rerender: false })
         }),
         switchRow({
@@ -893,6 +901,7 @@ export function renderAppearanceTab(store) {
           value: config[item.key],
           colorValue: COLOR_HEX_RE.test(config[item.key] || '') ? config[item.key] : (config.accent || '#4f8cff'),
           autoBtn: autoColorBtn(item.key, isZh ? '跟随' : 'Auto'),
+          customTitle: t('customColorTitle'),
           onPick: (c, defer) => void store.updateConfig({ [item.key]: c, uiColorCustom: true }, { defer, rerender: false })
         })),
         swatchRow({
@@ -901,6 +910,7 @@ export function renderAppearanceTab(store) {
           value: config.caretColor,
           colorValue: COLOR_HEX_RE.test(config.caretColor || '') ? config.caretColor : '#4f8cff',
           autoBtn: autoColorBtn('caretColor', isZh ? '自动' : 'Auto'),
+          customTitle: t('customColorTitle'),
           onPick: (c, defer) => void store.updateConfig({ caretColor: c }, { defer, rerender: false })
         })
       ] : null

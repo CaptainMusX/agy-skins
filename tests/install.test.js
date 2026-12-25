@@ -24,7 +24,7 @@ test('installLocal deploys plugin manifest, prebuilt dist, assets, and skill int
   const targetDir = join(stageRoot, 'plugins', 'agy-skins')
   try {
     const res = await installLocal({ targetDir, noLaunch: true, skipShortcutFix: true })
-    assert.equal(res.version, '2.2.3')
+    assert.equal(res.version, '2.3.0')
     assert.equal(res.targetDir, targetDir)
     for (const rel of [
       'plugin.json',
@@ -37,7 +37,7 @@ test('installLocal deploys plugin manifest, prebuilt dist, assets, and skill int
       assert.ok(existsSync(join(targetDir, rel)), `Missing deployed file: ${rel}`)
     }
     const deployedManifest = JSON.parse(readFileSync(join(targetDir, 'plugin.json'), 'utf8'))
-    assert.equal(deployedManifest.version, '2.2.3')
+    assert.equal(deployedManifest.version, '2.3.0')
   } finally {
     rmSync(stageRoot, { recursive: true, force: true })
   }
@@ -82,7 +82,7 @@ test('fresh clone without node_modules installs cleanly with prebuilt dist and u
     })
     assert.equal(installRes.status, 0, installRes.stderr || installRes.stdout)
     assert.match(installRes.stdout, /using prebuilt dist bundles/)
-    assert.match(installRes.stdout, /installed v2\.2\.3/)
+    assert.match(installRes.stdout, /installed v2\.3\.0/)
     assert.match(installRes.stdout, /\[Wallpaper\]\(customization:\/\/agy-skins\)/)
 
     const deployedPlugin = join(pluginsDir, 'agy-skins')

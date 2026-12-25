@@ -32,7 +32,7 @@ export function renderPlaybackTab(store) {
     el('div', { className: 'we-picker__section' },
       sectionHead({
         title: isZh ? '画面与构图' : 'Picture & Framing',
-        resetBtn: moduleResetButton({ onClick: () => store.resetModule('effectsPicture') })
+        resetBtn: moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('effectsPicture') })
       }),
       segRow({
         label: t('wallpaperFit'),
@@ -65,7 +65,7 @@ export function renderPlaybackTab(store) {
     el('div', { className: 'we-picker__section' },
       sectionHead({
         title: t('sectionPlayback'),
-        resetBtn: moduleResetButton({ onClick: () => store.resetModule('effectsLive') })
+        resetBtn: moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('effectsLive') })
       }),
       segRow({
         label: t('wallpaperMode'),

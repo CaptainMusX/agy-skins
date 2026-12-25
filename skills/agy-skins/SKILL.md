@@ -3,14 +3,15 @@ name: agy-skins
 description: Install, verify, configure, and troubleshoot the agy-skins Wallpaper Engine, two-stage readability liquid glass, typography, click/trail FX, and 3D parallax plugin for Google Antigravity.
 ---
 
-# agy-skins Wallpaper Engine Plugin (v2.2.3)
+# agy-skins Wallpaper Engine Plugin (v2.3.0)
 
 `agy-skins` brings full Wallpaper Engine (`Scene` `.pkg`, `Web`, `Video`, `Picture`), unified two-stage readability iOS **Liquid Glass** (including frosted Liquid Glass right-click context menus), typography customization, cursor FX, and 3D parallax to **Google Antigravity 2.0** without modifying Antigravity installation binaries or using `BypassCSP`.
 
 ## Entry Points
-- **Antigravity Settings**: Open **Settings → `Wallpaper`** (left sidebar nav item matches Antigravity's native iconless English label `Wallpaper`; inner controls default to Simplified Chinese via native DOM `.we-picker` mount — zero `<iframe>`).
+- **Antigravity Settings**: Open **Settings → `壁纸` / `Wallpaper`** (left sidebar nav item matches Antigravity's native 16×16 icon & active UI language automatically; inner controls mount natively without `<iframe>`).
 - **Global Hotkey**: Press **`Alt+Shift+W`** anywhere in the Antigravity window to toggle the floating glass dialog.
 - **Aux Sidecar Pane**: Open **Wallpaper Engine** from Antigravity's plugin sidebar (`sidecar_sdk`).
+- **Built-in Updater**: Checks GitHub Releases every 12 hours on startup, showing a sidebar `新版` / `New` badge, a dismissible bottom-right Liquid Glass callout, and one-click hot upgrade + sidecar auto-reload under **About**.
 
 ## Installing from GitHub (`https://github.com/CaptainMusX/agy-skins`)
 1. Clone (or download ZIP of) `https://github.com/CaptainMusX/agy-skins.git` into a temporary directory (never directly into `~/.gemini/config/plugins/` or the user's workspace).

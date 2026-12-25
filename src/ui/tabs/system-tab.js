@@ -1,6 +1,5 @@
 /**
- * System tab ('系统'): Card density layout, inner UI language (with note that
- * Antigravity's Settings sidebar title stays English "Wallpaper Engine"),
+ * System tab ('系统'): Card density layout, display language (auto-follows Antigravity UI),
  * Antigravity native integrations + CDP health, power saving, diagnostics & reset.
  */
 import { DEFAULT_CONFIG } from '../../shared/config.js'
@@ -15,7 +14,7 @@ export function renderSystemTab(store) {
     el('div', { className: 'we-picker__section' },
       sectionHead({
         title: t('sectionSystem'),
-        resetBtn: moduleResetButton({ onClick: () => store.resetModule('system') })
+        resetBtn: moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('system') })
       }),
       segRow({
         label: isZh ? '壁纸库卡片排布' : 'Library card style',
@@ -28,13 +27,13 @@ export function renderSystemTab(store) {
         onPick: id => void store.updateConfig({ pickerLayout: id }, { rerender: false })
       }),
       selectRow({
-        label: isZh ? '插件内部界面语言' : 'Inner UI language',
-        hint: isZh ? '注：Antigravity Settings 左侧菜单条目始终保持英文 "Wallpaper"。' : 'Note: Antigravity Settings left nav label always stays English "Wallpaper".',
-        value: config.uiLanguage || 'zh',
+        label: isZh ? '界面显示语言' : 'Display language',
+        hint: isZh ? '默认跟随 Antigravity 当前界面语言自动切换（包含设置侧边栏、面板与右键菜单）。' : 'Follows Antigravity UI language automatically (Settings sidebar, panel and context menu).',
+        value: config.uiLanguage || 'auto',
         options: [
-          { value: 'zh', label: '简体中文（推荐）' },
-          { value: 'en', label: 'English' },
-          { value: 'auto', label: isZh ? '跟随系统语言' : 'Auto (System Locale)' }
+          { value: 'auto', label: isZh ? '跟随 Antigravity 界面语言（推荐）' : 'Follow Antigravity UI (Recommended)' },
+          { value: 'zh', label: '简体中文' },
+          { value: 'en', label: 'English' }
         ],
         onChange: v => void store.updateConfig({ uiLanguage: v })
       })

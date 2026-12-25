@@ -47,7 +47,7 @@ export const COMPONENT_FONT_TARGETS = [
 ]
 
 export const DEFAULT_CONFIG = {
-  schemaVersion: 10,
+  schemaVersion: 11,
 
   wallpaperEnabled: false,
   wallpaperPaused: false,
@@ -206,7 +206,9 @@ export const DEFAULT_CONFIG = {
 
   browserHoleCutout: true,
   studioShortcut: true,
-  uiLanguage: 'zh',
+  uiLanguage: 'auto',
+  autoCheckUpdates: true,
+  updateNotifyBanner: true,
 
   weRoots: [],
   weSelection: null
@@ -301,7 +303,7 @@ export const RESET_MODULES = {
     'parallaxUiChatDepth', 'parallaxUiComposerDepth', 'parallaxUiSidebarDepth',
     'parallaxUiBubbleDepth', 'parallaxPluginDepths', 'parallaxSmooth'
   ],
-  system: ['pickerLayout', 'browserHoleCutout', 'studioShortcut', 'uiLanguage', 'pauseOnHidden', 'pauseOnBlur', 'pauseOnBattery', 'startPaused']
+  system: ['pickerLayout', 'browserHoleCutout', 'studioShortcut', 'uiLanguage', 'autoCheckUpdates', 'updateNotifyBanner', 'pauseOnHidden', 'pauseOnBlur', 'pauseOnBattery', 'startPaused']
 }
 
 export const TAB_RESET_KEYS = {
@@ -524,9 +526,10 @@ export function normalizeConfig(value) {
   const fromPreV8 = rawSchemaNum > 0 && rawSchemaNum < 8
   const fromPreV9 = rawSchemaNum > 0 && rawSchemaNum < 9
   const fromPreV10 = !Number.isFinite(Number(raw.schemaVersion)) || rawSchemaNum < 10
+  const fromPreV11 = rawSchemaNum > 0 && rawSchemaNum < 11
   const untouchedV7Glass = fromPreV8 && raw.panelGlass === 65 && raw.surfaceFrost === 8 && raw.composerFrost === 10
 
-  const schemaVersion = Math.max(10, rawSchemaNum)
+  const schemaVersion = Math.max(11, rawSchemaNum)
   const rotationGroups = normalizeRotationGroups(raw.rotationGroups)
   const rotationGroupId = rotationGroups.some(group => group.id === raw.rotationGroupId)
     ? raw.rotationGroupId : ''
@@ -564,10 +567,10 @@ export function normalizeConfig(value) {
   }
 
   let uiLanguage = ['auto', 'zh', 'en'].includes(raw.uiLanguage) ? raw.uiLanguage : DEFAULT_CONFIG.uiLanguage
-  if (fromPreV8 && (!raw.uiLanguage || raw.uiLanguage === 'auto')) {
-    uiLanguage = 'zh'
-  } else if (!hasRawKeys) {
-    uiLanguage = 'zh'
+  if (!hasRawKeys) {
+    uiLanguage = 'auto'
+  } else if (fromPreV11 && (!raw.uiLanguage || raw.uiLanguage === 'zh')) {
+    uiLanguage = 'auto'
   }
 
   const rawGlassColor = raw.glassColor && typeof raw.glassColor === 'object' ? raw.glassColor : null
@@ -793,6 +796,8 @@ export function normalizeConfig(value) {
     browserHoleCutout: typeof raw.browserHoleCutout === 'boolean' ? raw.browserHoleCutout : DEFAULT_CONFIG.browserHoleCutout,
     studioShortcut: typeof raw.studioShortcut === 'boolean' ? raw.studioShortcut : DEFAULT_CONFIG.studioShortcut,
     uiLanguage,
+    autoCheckUpdates: typeof raw.autoCheckUpdates === 'boolean' ? raw.autoCheckUpdates : DEFAULT_CONFIG.autoCheckUpdates,
+    updateNotifyBanner: typeof raw.updateNotifyBanner === 'boolean' ? raw.updateNotifyBanner : DEFAULT_CONFIG.updateNotifyBanner,
 
     weRoots: Array.isArray(raw.weRoots)
       ? [...new Set(raw.weRoots.filter(root => typeof root === 'string' && ABS_ROOT_RE.test(root) && root.length <= 1024))]

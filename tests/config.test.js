@@ -12,9 +12,9 @@ test('normalizeContentRating maps WE strings to canonical buckets and respects u
   assert.equal(normalizeContentRating('', { isUpload: true }), 'everyone')
 })
 
-test('normalizeConfig returns schema v10 defaults with all ratings enabled', () => {
+test('normalizeConfig returns schema v11 defaults with all ratings enabled', () => {
   const cfg = normalizeConfig({})
-  assert.equal(cfg.schemaVersion, 10)
+  assert.equal(cfg.schemaVersion, 11)
   assert.deepEqual(cfg.contentRatingFilter, [...CONTENT_RATINGS])
   assert.equal(cfg.wallpaperEnabled, false)
   assert.equal(cfg.wallpaperOpacity, 38)
@@ -24,14 +24,16 @@ test('normalizeConfig returns schema v10 defaults with all ratings enabled', () 
   assert.equal(cfg.glassEnabled, true)
   assert.equal(cfg.browserHoleCutout, true)
   assert.equal(cfg.studioShortcut, true)
-  assert.equal(cfg.uiLanguage, 'zh')
+  assert.equal(cfg.uiLanguage, 'auto')
+  assert.equal(cfg.autoCheckUpdates, true)
+  assert.equal(cfg.updateNotifyBanner, true)
   assert.equal(cfg.thinkingMode, 'glass')
   assert.equal(cfg.activePresetId, 'factory-default')
   assert.equal(cfg.sortOrder, 'newest')
   assert.equal(cfg.bubbleOpacity, DEFAULT_CONFIG.bubbleOpacity)
 })
 
-test('normalizeConfig clamps ranges, migrates pre-v10 defaults & ratings, transitions, fontFamily & dsh preset keys', () => {
+test('normalizeConfig clamps ranges, migrates pre-v11 defaults & ratings, transitions, fontFamily & dsh preset keys', () => {
   const cfg = normalizeConfig({
     schemaVersion: 3,
     bubbleOpacity: 100,
@@ -50,7 +52,8 @@ test('normalizeConfig clamps ranges, migrates pre-v10 defaults & ratings, transi
     flip: true,
     weRoots: ['C:\\Steam\\workshop', 'relative/bad', 'C:\\Steam\\workshop']
   })
-  assert.equal(cfg.schemaVersion, 10)
+  assert.equal(cfg.schemaVersion, 11)
+  assert.equal(cfg.uiLanguage, 'auto')
   assert.deepEqual(cfg.contentRatingFilter, [...CONTENT_RATINGS])
   assert.equal(cfg.bubbleOpacity, 65)
   assert.equal(cfg.wallpaperOpacity, 38)
@@ -86,6 +89,14 @@ test('normalizeConfig clamps ranges, migrates pre-v10 defaults & ratings, transi
     contentRatingFilter: ['everyone']
   })
   assert.deepEqual(v10Restricted.contentRatingFilter, ['everyone'])
+
+  // v10 -> v11 uiLanguage migration: old default 'zh' migrates to 'auto', explicit 'en' preserved
+  assert.equal(normalizeConfig({ schemaVersion: 10, uiLanguage: 'zh' }).uiLanguage, 'auto')
+  assert.equal(normalizeConfig({ schemaVersion: 10, uiLanguage: 'en' }).uiLanguage, 'en')
+  assert.equal(normalizeConfig({ schemaVersion: 11, uiLanguage: 'zh' }).uiLanguage, 'zh')
+  assert.equal(normalizeConfig({ schemaVersion: 11, uiLanguage: 'en' }).uiLanguage, 'en')
+  assert.equal(normalizeConfig({ autoCheckUpdates: false, updateNotifyBanner: false }).autoCheckUpdates, false)
+  assert.equal(normalizeConfig({ autoCheckUpdates: false, updateNotifyBanner: false }).updateNotifyBanner, false)
 })
 
 test('normalizeConfig preserves rotationGroups, fontSets, userPresets (max 8, blocks factory-*), and web weSelection.file', () => {

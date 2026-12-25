@@ -73,21 +73,20 @@ function restoreFocusState(rootEl, snap) {
   }
 }
 
-export function mountWePicker(rootEl, { embed = 'settings', getAuth = null, initialData = null, onStateCache = null } = {}) {
+export function mountWePicker(rootEl, { embed = 'settings', getAuth = null, initialData = null, onStateCache = null, initialTab = '' } = {}) {
   if (!rootEl) throw new Error('mountWePicker requires a target root element')
   const doc = rootEl.ownerDocument || document
   ensureWePickerStyles(doc)
 
-  const store = createPanelStore({ getAuth, embed, initialData, onStateCache })
+  const store = createPanelStore({ getAuth, embed, initialData, onStateCache, initialTab })
   const hostWrap = el('div', { className: 'we-picker', dataset: { weEmbed: embed } })
   const bumpInteract = () => store.markInteracting(650)
   hostWrap.addEventListener('pointerdown', bumpInteract, true)
   hostWrap.addEventListener('input', bumpInteract, true)
   hostWrap.addEventListener('change', bumpInteract, true)
 
-  const loadingEl = el('div', { className: 'we-picker__empty' },
-    el('div', { className: 'we-picker__hint' }, '正在同步 Wallpaper Engine 状态…')
-  )
+  const loadingHintEl = el('div', { className: 'we-picker__hint' }, store.getT()('syncingStatus'))
+  const loadingEl = el('div', { className: 'we-picker__empty' }, loadingHintEl)
   const cardNameEl = el('span', { className: 'we-picker__card-name' })
   const headBadgeEl = el('span', { className: 'we-picker__head-badge' })
   const cardDescEl = el('span', { className: 'we-picker__card-desc' })
@@ -96,17 +95,25 @@ export function mountWePicker(rootEl, { embed = 'settings', getAuth = null, init
   )
 
   const pillEl = el('span', { className: 'we-tabs__pill', 'aria-hidden': 'true' })
-  const tabBtns = TABS.map(item => el('button', {
-    type: 'button',
-    role: 'tab',
-    className: 'we-tabs__tab',
-    onClick: () => {
-      if (store.state.tab === item.id) return
-      store.state.tab = item.id
-      store.state.armedConfirm = ''
-      store.notify()
-    }
-  }, ''))
+  const tabRefs = TABS.map(item => {
+    const labelSpan = el('span', { className: 'we-tabs__label' }, '')
+    const dotSpan = item.id === 'about'
+      ? el('span', { className: 'we-tabs__dot', 'aria-hidden': 'true', style: { display: 'none' } })
+      : null
+    const btn = el('button', {
+      type: 'button',
+      role: 'tab',
+      className: 'we-tabs__tab',
+      onClick: () => {
+        if (store.state.tab === item.id) return
+        store.state.tab = item.id
+        store.state.armedConfirm = ''
+        store.notify()
+      }
+    }, labelSpan, dotSpan)
+    return { item, btn, labelSpan, dotSpan }
+  })
+  const tabBtns = tabRefs.map(r => r.btn)
   const tabsBar = el('div', { className: 'we-tabs', role: 'tablist' }, pillEl, tabBtns)
   const bodyEl = el('div', { className: 'we-picker__body' })
   const footerEl = el('div', { className: 'we-picker__footer' })
@@ -151,6 +158,8 @@ export function mountWePicker(rootEl, { embed = 'settings', getAuth = null, init
     bodyEl.style.display = hasConfig ? '' : 'none'
 
     if (!config) {
+      const loadingStr = store.getT()('syncingStatus')
+      if (loadingHintEl.textContent !== loadingStr) loadingHintEl.textContent = loadingStr
       tabsBar.style.display = 'none'
       footerEl.style.display = 'none'
       toastEl.style.display = 'none'
@@ -165,6 +174,10 @@ export function mountWePicker(rootEl, { embed = 'settings', getAuth = null, init
     }
 
     const t = store.getT()
+    if ((embed === 'aux' || embed === 'studio') && doc.documentElement) {
+      const targetDocLang = store.isZh() ? 'zh-CN' : 'en'
+      if (doc.documentElement.lang !== targetDocLang) doc.documentElement.lang = targetDocLang
+    }
     const hiddenSet = new Set(config.hiddenWallpaperIds || [])
     const playableCount = weItems.filter(i => !hiddenSet.has(i.id)).length
     const activeTabDef = TABS.find(item => item.id === tab) || TABS[0]
@@ -179,11 +192,13 @@ export function mountWePicker(rootEl, { embed = 'settings', getAuth = null, init
     const tabsVisible = !pickerOpen
     tabsBar.style.display = tabsVisible ? '' : 'none'
     if (tabsVisible) {
-      TABS.forEach((item, idx) => {
-        const btn = tabBtns[idx]
+      const upd = store.state.update
+      const showAboutDot = Boolean(upd?.status === 'available' && upd.version && upd.version !== upd.dismissedVersion)
+      tabRefs.forEach(({ item, btn, labelSpan, dotSpan }) => {
         const label = t(item.key)
         const active = item.id === activeTabDef.id
-        if (btn.textContent !== label) btn.textContent = label
+        if (labelSpan.textContent !== label) labelSpan.textContent = label
+        if (dotSpan) dotSpan.style.display = showAboutDot ? '' : 'none'
         btn.setAttribute('aria-selected', active ? 'true' : 'false')
         btn.classList.toggle('we-tabs__tab--active', active)
       })
@@ -238,6 +253,7 @@ export function mountWePicker(rootEl, { embed = 'settings', getAuth = null, init
     syncExternal: payload => store.syncExternal(payload),
     destroy() {
       unsubscribe()
+      store.destroy?.()
       doc.removeEventListener('keydown', onKeyDown, true)
       if (resizeObserver) resizeObserver.disconnect()
       hostWrap.remove()

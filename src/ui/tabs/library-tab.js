@@ -843,7 +843,7 @@ export function renderLibraryTab(store) {
     el('div', { className: 'we-picker__section' },
       sectionHead({
         title: isZh ? '壁纸切换过场' : 'Switch Transition',
-        resetBtn: moduleResetButton({ onClick: () => store.resetModule('transition') })
+        resetBtn: moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('transition') })
       }),
       selectRow({
         label: t('wallpaperTransition'),
@@ -886,7 +886,7 @@ export function renderLibraryTab(store) {
     el('div', { className: 'we-picker__section' },
       sectionHead({
         title: isZh ? '自动轮播' : 'Auto Rotation',
-        resetBtn: moduleResetButton({ onClick: () => store.resetModule('rotation') })
+        resetBtn: moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('rotation') })
       }),
       el('div', { className: 'we-picker__row' },
         el('select', {

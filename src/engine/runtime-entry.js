@@ -9,7 +9,7 @@ import { ThemeWatcher, detectIsDark } from './theme-watcher.js'
 import { TitlebarController } from './titlebar-controller.js'
 import { HostEntries } from './host-entries.js'
 import { ContextMenuController } from './context-menu-controller.js'
-import { resolveLanguage } from '../shared/i18n.js'
+import { detectHostUiLocale, resolveLanguage } from '../shared/i18n.js'
 
 const OWNER = typeof __AGY_SKINS_OWNER__ === 'number' ? __AGY_SKINS_OWNER__ : Date.now()
 const HASH = typeof __AGY_SKINS_HASH__ === 'string' ? __AGY_SKINS_HASH__ : 'dev'
@@ -72,6 +72,9 @@ function createRuntime() {
 
   let lastPayload = null
   let currentIsDark = detectIsDark()
+  let currentHostLocale = detectHostUiLocale()
+  let lastReportedHostLocale = ''
+  let hostLangObserver = null
 
   const glass = new GlassController()
   const fonts = new FontController()
@@ -255,10 +258,11 @@ function createRuntime() {
       isDark
     })
     titlebar.update({ enabled: active, isDark })
+    currentHostLocale = detectHostUiLocale() || currentHostLocale
     contextMenu.update({
       enabled: Boolean(active || cfg.glassEnabled !== false),
       isDark,
-      lang: resolveLanguage(cfg.uiLanguage || 'zh', lastPayload?.systemLocale || '')
+      lang: resolveLanguage(cfg.uiLanguage || 'auto', lastPayload?.systemLocale || '', currentHostLocale)
     })
     lastCoreVisualKey = coreKey
     lastVisualWasPreview = isPreview
@@ -268,6 +272,45 @@ function createRuntime() {
   let previewRaf = 0
   let pendingPreviewCfg = null
 
+  const reportHostLocale = (payload, locale) => {
+    const clean = typeof locale === 'string' ? locale.trim() : ''
+    if (!clean || clean === lastReportedHostLocale) return
+    const origin = payload?.runtimeOrigin
+    const token = payload?.runtimeToken
+    if (!origin || !token || typeof fetch !== 'function') return
+    lastReportedHostLocale = clean
+    void fetch(`${origin}/runtime-event`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-agy-runtime-token': token
+      },
+      body: JSON.stringify({ type: 'hostLocale', locale: clean })
+    }).catch(() => {})
+  }
+
+  const ensureHostLangObserver = () => {
+    if (hostLangObserver || typeof MutationObserver !== 'function' || typeof document === 'undefined' || !document.documentElement) {
+      return
+    }
+    hostLangObserver = new MutationObserver(() => {
+      const nextLocale = detectHostUiLocale()
+      if (!nextLocale || nextLocale === currentHostLocale) return
+      currentHostLocale = nextLocale
+      const cfg = lastPayload?.config || {}
+      contextMenu.update({
+        lang: resolveLanguage(cfg.uiLanguage || 'auto', lastPayload?.systemLocale || '', currentHostLocale)
+      })
+      hostEntries.update({
+        hostLocale: currentHostLocale,
+        config: cfg,
+        systemLocale: lastPayload?.systemLocale
+      })
+      reportHostLocale(lastPayload, currentHostLocale)
+    })
+    hostLangObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] })
+  }
+
   const scheduleWhenBodyReady = () => {
     if (typeof document === 'undefined' || document.body || bodyReadyListener) return
     bodyReadyListener = () => {
@@ -275,6 +318,7 @@ function createRuntime() {
       clearBodyReadyListener()
       watcher.start()
       hostEntries.start()
+      ensureHostLangObserver()
       if (lastPayload) applyAll(lastPayload)
     }
     document.addEventListener('DOMContentLoaded', bodyReadyListener)
@@ -291,6 +335,8 @@ function createRuntime() {
     }
     clearBodyReadyListener()
     watcher.start()
+    ensureHostLangObserver()
+    currentHostLocale = detectHostUiLocale() || currentHostLocale
     const cfg = payload.config || {}
     const res = payload.resolved || {}
     const visualApplied = applyVisuals(cfg, res, payload.nowPlaying || null, { isPreview: Boolean(isPreview) })
@@ -299,10 +345,14 @@ function createRuntime() {
       runtimeOrigin: payload.runtimeOrigin,
       studioToken: payload.studioToken,
       systemLocale: payload.systemLocale,
+      hostLocale: currentHostLocale,
       cdp: payload.cdp,
+      version: payload.version,
+      update: payload.update,
       shortcutEnabled: cfg.studioShortcut !== false,
       config: cfg
     })
+    reportHostLocale(payload, currentHostLocale)
 
     if (payload.runtimeOrigin && payload.runtimeToken && typeof fetch === 'function') {
       const slotList = [...document.querySelectorAll('[data-slot]')]
@@ -330,8 +380,10 @@ function createRuntime() {
     currentIsDark = isDark
     if (lastPayload) applyAll(lastPayload)
   })
-  if (typeof document !== 'undefined' && document.body) watcher.start()
-  else scheduleWhenBodyReady()
+  if (typeof document !== 'undefined' && document.body) {
+    watcher.start()
+    ensureHostLangObserver()
+  } else scheduleWhenBodyReady()
   hostEntries.start()
 
   const api = {
@@ -367,7 +419,10 @@ function createRuntime() {
         previewRaf = 0
         const cfg = pendingPreviewCfg
         pendingPreviewCfg = null
-        if (cfg && lastPayload) applyVisuals(cfg, lastPayload.resolved || {}, lastPayload.nowPlaying || null, { isPreview: true })
+        if (cfg && lastPayload) {
+          applyVisuals(cfg, lastPayload.resolved || {}, lastPayload.nowPlaying || null, { isPreview: true })
+          hostEntries.update({ config: cfg, hostLocale: currentHostLocale })
+        }
       })
       return true
     },
@@ -375,6 +430,8 @@ function createRuntime() {
       clearBodyReadyListener()
       if (previewRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(previewRaf)
       previewRaf = 0
+      hostLangObserver?.disconnect()
+      hostLangObserver = null
       watcher.destroy()
       contextMenu.destroy()
       hostEntries.destroy()

@@ -1,4 +1,4 @@
-# Wallpaper Engine for Antigravity (`agy-skins` v2.2.3)
+# Wallpaper Engine for Antigravity (`agy-skins` v2.3.0)
 
 > Bring Wallpaper Engine (`Scene`, `Web`, `Video`, `Picture`), unified two-stage readability **iOS Liquid Glass**, frosted right-click context menus, typography customization, cursor FX, and 3D parallax to **Google Antigravity** — cleanly, natively, and without patching application binaries.
 
@@ -11,7 +11,8 @@
 
 - **Full-Surface Unified Liquid Glass + Beautified Right-Click Menus**: Clears Antigravity shell/titlebar/body/sheet layers onto one continuous backdrop and replaces Electron's unstyled OS-native popup menus (text `Copy`, editable `Cut / Copy / Paste / Select All`, sidebar conversation menus, link menus) with frosted **iOS Liquid Glass** menus & submenus, alongside `.agy-overlay`, Overview popovers, tooltips, selection pills, toasts & dialogs.
 - **Two-Stage Readability Liquid Glass (Modeled on [`elysia395/dsh-wallpaper-engine`](https://github.com/elysia395/dsh-wallpaper-engine))**: Luminance-clamped readability floors (`READABILITY_FLOOR = 0.48` light / `READABILITY_FLOOR_DARK = 0.59` dark) blended via `color-mix` guarantee ≥ 4.5:1 contrast with 5 factory presets and up to 8 user preset slots + JSON import/export.
-- **Native In-Host `we-picker` Settings UI (Zero `<iframe>`)**: Mounts `.we-picker` directly inside Antigravity Settings under the English **`Wallpaper`** nav item (matching native sidebar typography with no icon), presenting full Simplified Chinese controls inside, with spinning `.we-vinyl` cover disc, drill-down library modal, CD-rack / grid layouts, collapsible sections, and bottom tab resets.
+- **Native In-Host `we-picker` Settings UI (Zero `<iframe>`) & Auto Language Sync**: Mounts `.we-picker` directly inside Antigravity Settings with a matched 16×16 sidebar icon (`壁纸` / `Wallpaper`), automatically following Antigravity's active Chinese/English UI language in real time (without restart) across the sidebar entry, Settings panel, `Alt+Shift+W` dialog, Aux Sidecar pane, and context menus.
+- **Built-in One-Click Hot Updater**: Checks GitHub Releases (and `main` branch fallback) every 12 hours on startup, displaying a sidebar `New` / `新版` badge and a dismissible bottom-right Liquid Glass update notification with release notes and one-click hot upgrade + sidecar auto-reload (also accessible in **About**).
 - **WebWallGL 3.0.1 Scene & Web Engine**: Runs Wallpaper Engine `.pkg` scenes, Web wallpapers, videos (MP4/WebM/MKV), Picture slideshows, URLs, and Bing daily wallpapers inside a sandboxed media frame with GPU auto-quality and `15 / 30 / 60 FPS` caps.
 - **Signed Loopback Media Origin (HTTP 206 Range)**: Ephemeral `127.0.0.1:0` server secured by HMAC-SHA256 (`we-media.key`, mode `0600`) with CORS preflight for Antigravity's native host origin and `studioToken` API authentication — zero `file:///` failures and zero `BypassCSP` hacks.
 
@@ -60,7 +61,7 @@ See **[docs/INSTALL.md](./docs/INSTALL.md)** for troubleshooting and uninstall i
 
 | Component | Path | Purpose |
 | --- | --- | --- |
-| Antigravity Plugin Manifest | [`plugin.json`](./plugin.json) | Registers **`Wallpaper`** (`agy-skins`) v2.2.3 metadata |
+| Antigravity Plugin Manifest | [`plugin.json`](./plugin.json) | Registers **`Wallpaper`** (`agy-skins`) v2.3.0 metadata |
 | Sidecar & Standalone Daemon | [`sidecars/wallpaper_engine/server.mjs`](./sidecars/wallpaper_engine/server.mjs) | Hosts `sidecar_sdk` Aux UI, Studio API, CDP injector, rotation & media server |
 | Signed Media Origin | [`sidecars/wallpaper_engine/media_server.mjs`](./sidecars/wallpaper_engine/media_server.mjs) | HMAC-SHA256 range streaming + token-authenticated loopback `/studio-api/*` CORS |
 | Workshop Scanner | [`sidecars/wallpaper_engine/we_scanner.mjs`](./sidecars/wallpaper_engine/we_scanner.mjs) | Async Steam/Workshop discovery + `.pkg` / PNG / JPEG / GIF parsing |

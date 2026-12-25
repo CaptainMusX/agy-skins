@@ -1,10 +1,15 @@
 export const SETTINGS_SIDEBAR_LABEL = 'Wallpaper'
+export const SETTINGS_SIDEBAR_LABELS = { en: 'Wallpaper', zh: '壁纸' }
 
 export const I18N_DICTIONARY = {
   en: {
     pluginName: 'Wallpaper Engine',
     pluginDesc: 'Scene · Web · Video · Picture & Liquid Glass',
-    navSettingsLabel: SETTINGS_SIDEBAR_LABEL,
+    navSettingsLabel: SETTINGS_SIDEBAR_LABELS.en,
+    syncingStatus: 'Syncing Wallpaper Engine…',
+    resetModuleTitle: 'Reset this section to defaults',
+    customColorTitle: 'Custom color',
+    closeDialog: 'Close',
     wallpaperEngineTitle: 'Wallpaper Engine',
     wallpaperEngineDesc: 'Scene, Web, Video and Picture wallpapers with unified iOS Liquid Glass.',
     playableBadge: count => `${count} playable`,
@@ -213,12 +218,44 @@ export const I18N_DICTIONARY = {
     resetTab: 'Reset Current Tab',
     resetTabConfirm: 'Reset all settings in this tab to factory defaults?',
     resetAll: 'Reset All Settings',
-    resetAllConfirm: 'Reset all Wallpaper Engine & Liquid Glass settings? Library folders & custom uploads stay intact.'
+    resetAllConfirm: 'Reset all Wallpaper Engine & Liquid Glass settings? Library folders & custom uploads stay intact.',
+    updateBadgeShort: 'New',
+    updateAvailableTitle: ver => `Wallpaper Engine v${ver} available`,
+    updateCardTitle: 'Version & Updates',
+    updateCheckBtn: 'Check for Updates',
+    updateRecheckBtn: 'Check Again',
+    updateChecking: 'Checking…',
+    updateUpToDate: 'Up to date',
+    updateNowBtn: 'Update Now',
+    updateToVersion: ver => `Update to v${ver}`,
+    updateRetryBtn: 'Retry Update',
+    updateDetailsBtn: 'Details',
+    updateDismissBtn: 'Dismiss',
+    updateReleasePage: 'Release Page',
+    updateReleaseNotes: 'Release Notes',
+    updateAutoCheck: 'Automatically check for updates',
+    updateAutoCheckDesc: 'Checks GitHub Releases & main branch every 12 hours on startup.',
+    updateNotifyBanner: 'Show update notification popup',
+    updateNotifyBannerDesc: 'Show a floating Liquid Glass reminder and sidebar badge when a new version arrives.',
+    updateLastChecked: time => `Last checked: ${time}`,
+    updateRateLimited: 'GitHub rate limit reached; try again later.',
+    updateCheckFailed: 'Update check failed; please try again later.',
+    updateStatusPreparing: 'Preparing update…',
+    updateStatusDownloading: 'Downloading update…',
+    updateStatusVerifying: 'Verifying package…',
+    updateStatusInstalling: 'Installing update & reloading…',
+    updateStatusCompleted: 'Update installed! Reloading sidecar…',
+    updateStatusFailed: 'Update failed',
+    updateDevCheckoutHint: 'Running from a .git development checkout; update with git pull / update.bat.'
   },
   zh: {
     pluginName: '壁纸引擎',
     pluginDesc: 'Scene · Web · 视频 · 图片与液态玻璃',
-    navSettingsLabel: SETTINGS_SIDEBAR_LABEL,
+    navSettingsLabel: SETTINGS_SIDEBAR_LABELS.zh,
+    syncingStatus: '正在同步 Wallpaper Engine 状态…',
+    resetModuleTitle: '恢复该模块默认参数',
+    customColorTitle: '自定义颜色',
+    closeDialog: '关闭',
     wallpaperEngineTitle: '壁纸引擎',
     wallpaperEngineDesc: 'Scene、Web、视频与图片壁纸，以及统一的两段可读性 iOS 液态玻璃。',
     playableBadge: count => `${count} 个可播放`,
@@ -427,14 +464,74 @@ export const I18N_DICTIONARY = {
     resetTab: '重置本页',
     resetTabConfirm: '将本页所有设置恢复为默认？',
     resetAll: '全部重置',
-    resetAllConfirm: '将壁纸与液态玻璃的所有设置恢复出厂默认？（壁纸库目录与已导入文件保留）'
+    resetAllConfirm: '将壁纸与液态玻璃的所有设置恢复出厂默认？（壁纸库目录与已导入文件保留）',
+    updateBadgeShort: '新版',
+    updateAvailableTitle: ver => `壁纸引擎发现新版本 v${ver}`,
+    updateCardTitle: '版本与更新',
+    updateCheckBtn: '检查更新',
+    updateRecheckBtn: '重新检查',
+    updateChecking: '正在检查…',
+    updateUpToDate: '已是最新版本',
+    updateNowBtn: '立即更新',
+    updateToVersion: ver => `更新至 v${ver}`,
+    updateRetryBtn: '重试更新',
+    updateDetailsBtn: '查看详情',
+    updateDismissBtn: '忽略此版本',
+    updateReleasePage: '发布页',
+    updateReleaseNotes: '更新说明',
+    updateAutoCheck: '启动时自动检查更新',
+    updateAutoCheckDesc: '每 12 小时自动检查 GitHub Releases 与主分支的新版本。',
+    updateNotifyBanner: '显示新版本提醒弹窗',
+    updateNotifyBannerDesc: '检测到新版本时在右下角显示液态玻璃提醒浮窗及设置侧栏“新版”徽章。',
+    updateLastChecked: time => `上次检查：${time}`,
+    updateRateLimited: 'GitHub 检查频率受限，请稍后重试。',
+    updateCheckFailed: '检查更新失败，请稍后重试。',
+    updateStatusPreparing: '正在准备更新…',
+    updateStatusDownloading: '正在下载更新包…',
+    updateStatusVerifying: '正在校验更新包…',
+    updateStatusInstalling: '正在安装并重载插件…',
+    updateStatusCompleted: '更新安装完成，正在热重载…',
+    updateStatusFailed: '更新失败',
+    updateDevCheckoutHint: '当前为 .git 开发仓库目录，请使用 git pull 或 update.bat 更新。'
   }
 }
 
-export function resolveLanguage(lang = 'zh', systemLocale = '') {
+export function detectHostUiLocale() {
+  try {
+    const chromeUiLang = globalThis.chrome?.i18n?.getUILanguage?.()
+    if (typeof chromeUiLang === 'string' && chromeUiLang.trim()) {
+      return chromeUiLang.trim()
+    }
+  } catch {}
+  try {
+    const docLang = typeof document !== 'undefined' ? document.documentElement?.lang : ''
+    if (typeof docLang === 'string' && docLang.trim()) {
+      return docLang.trim()
+    }
+  } catch {}
+  try {
+    const injected = globalThis.__AGY_SKINS_HOST_LOCALE__
+    if (typeof injected === 'string' && injected.trim()) {
+      return injected.trim()
+    }
+  } catch {}
+  return ''
+}
+
+export function resolveLanguage(lang = 'auto', systemLocale = '', hostLocale = '') {
   const explicit = String(lang || '').trim().toLowerCase()
   if (explicit === 'zh' || explicit.startsWith('zh-')) return 'zh'
   if (explicit === 'en' || explicit.startsWith('en-')) return 'en'
+
+  let chromeUiLang = ''
+  try {
+    chromeUiLang = globalThis.chrome?.i18n?.getUILanguage?.() || ''
+  } catch {}
+
+  let docLang = ''
+  try {
+    docLang = typeof document !== 'undefined' ? (document.documentElement?.lang || '') : ''
+  } catch {}
 
   let intlLocale = ''
   try {
@@ -444,6 +541,10 @@ export function resolveLanguage(lang = 'zh', systemLocale = '') {
     ? (navigator.language || (Array.isArray(navigator.languages) ? navigator.languages[0] : '') || '')
     : ''
   const detected = String(
+    chromeUiLang ||
+    hostLocale ||
+    docLang ||
+    globalThis.__AGY_SKINS_HOST_LOCALE__ ||
     systemLocale ||
     globalThis.__AGY_SKINS_SYSTEM_LOCALE__ ||
     navLocale ||
@@ -451,12 +552,12 @@ export function resolveLanguage(lang = 'zh', systemLocale = '') {
     ''
   ).trim().toLowerCase()
 
-  if (!detected) return 'zh'
+  if (!detected) return 'en'
   return detected.startsWith('zh') ? 'zh' : 'en'
 }
 
-export function createTranslator(lang = 'zh', systemLocale = '') {
-  const resolved = resolveLanguage(lang, systemLocale)
+export function createTranslator(lang = 'auto', systemLocale = '', hostLocale = '') {
+  const resolved = resolveLanguage(lang, systemLocale, hostLocale)
   const dict = resolved === 'zh' ? I18N_DICTIONARY.zh : I18N_DICTIONARY.en
   return (key, ...args) => {
     const entry = dict[key] ?? I18N_DICTIONARY.en[key] ?? key

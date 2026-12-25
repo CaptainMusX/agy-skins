@@ -25,6 +25,8 @@ import { createCdpNoticeManager } from './cdp_notice.mjs'
 import { startCdpInjector } from './cdp_injector.mjs'
 import { startLsWatchdog } from './ls_watchdog.mjs'
 import { startSelfReloadWatcher } from './reload.mjs'
+import { createUpdateManager } from './updater.mjs'
+import { resolveLanguage } from '../../src/shared/i18n.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const PLUGIN_ROOT = resolve(__dirname, '..', '..')
@@ -67,19 +69,20 @@ function detectSystemLocale(env = process.env) {
   return 'zh-CN'
 }
 
-function buildPanelHtml({ mode = 'aux', studioToken = '', systemLocale = 'zh-CN', initialLang = 'auto', embed = '' } = {}) {
+function buildPanelHtml({ mode = 'aux', studioToken = '', systemLocale = 'zh-CN', hostLocale = '', initialLang = 'auto', embed = '' } = {}) {
   const cssHref = mode === 'studio' ? `/studio/${studioToken}/panel.css` : '/panel.css'
   const jsSrc = mode === 'studio' ? `/studio/${studioToken}/panel.js` : '/panel.js'
   const preloadTag = mode === 'aux' ? '<script src="/preload.js"></script>' : ''
-  const isZh = initialLang === 'zh' || (initialLang === 'auto' && /^zh/i.test(String(systemLocale || '')))
+  const isZh = resolveLanguage(initialLang, systemLocale, hostLocale) === 'zh'
   const htmlLang = isZh ? 'zh-CN' : 'en'
-  const bootstrap = `window.__AGY_SKINS_HOST_MODE__=${JSON.stringify(mode)};window.__AGY_SKINS_STUDIO_TOKEN__=${JSON.stringify(studioToken)};window.__AGY_SKINS_SYSTEM_LOCALE__=${JSON.stringify(systemLocale)};window.__AGY_SKINS_EMBED_MODE__=${JSON.stringify(embed)};`
+  const title = isZh ? 'Antigravity 壁纸引擎' : 'Antigravity Wallpaper Engine'
+  const bootstrap = `window.__AGY_SKINS_HOST_MODE__=${JSON.stringify(mode)};window.__AGY_SKINS_STUDIO_TOKEN__=${JSON.stringify(studioToken)};window.__AGY_SKINS_SYSTEM_LOCALE__=${JSON.stringify(systemLocale)};window.__AGY_SKINS_HOST_LOCALE__=${JSON.stringify(hostLocale || '')};window.__AGY_SKINS_EMBED_MODE__=${JSON.stringify(embed)};`
   return `<!doctype html>
 <html lang="${htmlLang}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Antigravity Wallpaper Engine</title>
+  <title>${title}</title>
   <link rel="stylesheet" href="${cssHref}" />
 </head>
 <body data-embed="${embed}">
@@ -326,6 +329,17 @@ export async function startRuntime(options = {}) {
   }
 
   const systemLocale = detectSystemLocale(env)
+  const currentVersion = readPluginVersion()
+  const updater = createUpdateManager({
+    dataDir: store.dataDir,
+    pluginRoot: PLUGIN_ROOT,
+    currentVersion,
+    env,
+    onChange: () => {
+      void injector?.pushImmediate()
+    }
+  })
+  let hostUiLocale = ''
   let nextPushPreview = false
 
   const handlers = {
@@ -356,9 +370,32 @@ export async function startRuntime(options = {}) {
           ...(injector?.details?.() ?? {})
         },
         mediaOrigin: mediaServer.origin,
-        systemLocale
+        systemLocale,
+        hostLocale: hostUiLocale,
+        version: currentVersion,
+        update: updater.getSnapshot()
       }
     },
+    'update-status': async () => ({
+      ok: true,
+      update: updater.getSnapshot()
+    }),
+    'update-check': async body => {
+      const update = await updater.checkNow({ force: body?.force !== false })
+      return { ok: true, update }
+    },
+    'update-install': async body => {
+      try {
+        const res = await updater.startInstall({ expectedVersion: body?.version || '' })
+        return { ok: true, started: Boolean(res?.started), update: res?.update || updater.getSnapshot() }
+      } catch (err) {
+        return { ok: false, error: err?.message || String(err), update: updater.getSnapshot() }
+      }
+    },
+    'update-dismiss': async body => ({
+      ok: true,
+      update: updater.dismiss(body?.version || '')
+    }),
     'update-config': async body => {
       const defer = body?.defer === true
       const patch = body?.patch && typeof body.patch === 'object' ? body.patch : {}
@@ -421,11 +458,17 @@ export async function startRuntime(options = {}) {
       mode: 'studio',
       studioToken: token,
       systemLocale,
-      initialLang: store.getConfig().uiLanguage || 'zh',
+      hostLocale: hostUiLocale,
+      initialLang: store.getConfig().uiLanguage || 'auto',
       embed: urlObj?.searchParams?.get('embed') || ''
     }),
     studioApiHandlers: handlers,
     onRuntimeEvent: async ev => {
+      if (ev?.type === 'hostLocale' && typeof ev.locale === 'string') {
+        const nextLocale = ev.locale.trim().slice(0, 32)
+        if (nextLocale) hostUiLocale = nextLocale
+        return { ok: true, hostLocale: hostUiLocale }
+      }
       if (ev?.type === 'videoEnd') {
         await rotation?.advance(true)
         return { ok: true }
@@ -466,15 +509,34 @@ export async function startRuntime(options = {}) {
       runtimeOrigin: mediaServer.origin,
       runtimeToken: mediaServer.runtimeToken,
       nowPlaying: nowPlayingCache,
-      systemLocale
+      systemLocale,
+      hostLocale: hostUiLocale,
+      version: currentVersion,
+      update: updater.getSnapshot()
     }
   }
+
+  const startupUpdateTimer = setTimeout(() => {
+    if (store.getConfig().autoCheckUpdates !== false) {
+      void updater.checkNow({ force: false }).catch(() => {})
+    }
+  }, 4000)
+  startupUpdateTimer.unref?.()
+
+  const periodicUpdateTimer = setInterval(() => {
+    if (store.getConfig().autoCheckUpdates !== false) {
+      void updater.checkNow({ force: false }).catch(() => {})
+    }
+  }, 12 * 60 * 60 * 1000)
+  periodicUpdateTimer.unref?.()
 
   let shuttingDown = false
   const shutdown = async reason => {
     if (shuttingDown) return
     shuttingDown = true
     console.log(`[agy-skins] shutting down (${reason})`)
+    try { clearTimeout(startupUpdateTimer) } catch {}
+    try { clearInterval(periodicUpdateTimer) } catch {}
     try { rotation?.destroy() } catch {}
     try { closeNowPlayingWorker() } catch {}
     try { store.flush() } catch {}
@@ -504,7 +566,12 @@ export async function startRuntime(options = {}) {
     try {
       const { SidecarApp, Response } = await resolveSidecarSdk()
       const app = new SidecarApp()
-      app.page('/', () => buildPanelHtml({ mode: 'aux', systemLocale, initialLang: store.getConfig().uiLanguage || 'auto' }))
+      app.page('/', () => buildPanelHtml({
+        mode: 'aux',
+        systemLocale,
+        hostLocale: hostUiLocale,
+        initialLang: store.getConfig().uiLanguage || 'auto'
+      }))
       app.page('/panel.js', () => new Response(readFileSync(PANEL_JS_PATH), { contentType: 'text/javascript; charset=utf-8' }))
       app.page('/panel.css', () => new Response(readFileSync(PANEL_CSS_PATH), { contentType: 'text/css; charset=utf-8' }))
       for (const [route, fn] of Object.entries(handlers)) {

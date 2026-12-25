@@ -1,4 +1,4 @@
-# Installing & Running `agy-skins` (v2.2.3)
+# Installing & Running `agy-skins` (v2.3.0)
 
 > Prerequisite: **[Node.js 22+](https://nodejs.org)**. `agy-skins` never modifies Antigravity's application binaries.
 
@@ -41,9 +41,10 @@ Pass `--rebuild` after `npm install` to rebuild bundles from source, `--no-launc
 
 ## 3. Opening **Wallpaper Engine**
 
-1. **Antigravity Settings**: Open **Settings → Wallpaper** (sidebar label matches Antigravity's native iconless English nav style; inner controls display in Chinese by default).
+1. **Antigravity Settings**: Open **Settings → Wallpaper** (or **壁纸** in Chinese UI — includes a matched 16×16 sidebar icon and automatically follows Antigravity's active UI language).
 2. **Global Modal Shortcut**: Press **`Alt+Shift+W`** anywhere inside the Antigravity window for the frosted Studio dialog.
 3. **Antigravity Aux Sidecar Pane**: Open **Wallpaper Engine** in Antigravity's plugin sidebar.
+4. **Auto Update Checks**: Every 12 hours on startup, `agy-skins` checks GitHub for new versions and shows a sidebar `New` badge + bottom-right Liquid Glass callout with one-click hot install (also available under **About**).
 
 *(Tip: Hold **`Shift + Right-Click`** anywhere to temporarily bypass the Liquid Glass context menu.)*
 

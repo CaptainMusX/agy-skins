@@ -12,7 +12,7 @@ export function renderAudioTab(store) {
     el('div', { className: 'we-picker__section' },
       sectionHead({
         title: isZh ? '壁纸声音控制' : 'Wallpaper Audio',
-        resetBtn: moduleResetButton({ onClick: () => store.resetModule('audio') })
+        resetBtn: moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('audio') })
       }),
       switchRow({
         label: t('wallpaperSound'),

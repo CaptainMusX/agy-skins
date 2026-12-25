@@ -26,7 +26,7 @@ export function renderExtensionsTab(store) {
     el('div', { className: 'we-ext__module' },
       el('div', { className: 'we-ext__module-head' },
         el('span', { className: 'we-ext__module-title' }, t('sectionFx')),
-        moduleResetButton({ onClick: () => store.resetModule('fx') })
+        moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('fx') })
       ),
       el('div', { className: 'we-picker__hint' }, t('sectionFxDesc')),
       switchRow({
@@ -81,6 +81,7 @@ export function renderExtensionsTab(store) {
         presets: ACCENT_PRESETS,
         value: config.fxColor || '#4f8cff',
         colorValue: config.fxColor || '#4f8cff',
+        customTitle: t('customColorTitle'),
         onPick: (c, defer) => void store.updateConfig({ fxColor: c }, { defer, rerender: false })
       }) : null
     ),
@@ -89,7 +90,7 @@ export function renderExtensionsTab(store) {
     el('div', { className: 'we-ext__module' },
       el('div', { className: 'we-ext__module-head' },
         el('span', { className: 'we-ext__module-title' }, t('sectionParallax')),
-        moduleResetButton({ onClick: () => store.resetModule('parallax') })
+        moduleResetButton({ title: t('resetModuleTitle'), onClick: () => store.resetModule('parallax') })
       ),
       el('div', { className: 'we-picker__hint' }, t('sectionParallaxDesc')),
       switchRow({

@@ -1,4 +1,4 @@
-# `agy-skins` v2.2.3 安装与使用指南
+# `agy-skins` v2.3.0 安装与使用指南
 
 > 前置环境：安装 **[Node.js 22+](https://nodejs.org)**（安装时不修改 Antigravity 主程序任何二进制文件）。
 
@@ -45,9 +45,10 @@ cd agy-skins
 
 ## 3. 打开壁纸引擎控制面板的方式
 
-1. **Antigravity 原生 Settings（推荐）**：打开设置对话框，点击左侧与英文设置项样式一致（无图标）的 **`Wallpaper`** 入口，右侧原生 DOM 直接展开 `we-picker` 中文控制界面（无 iframe 割裂感）。
+1. **Antigravity 原生 Settings（推荐）**：打开设置对话框，点击左侧带原生风格 16×16 图标的 **`壁纸`**（英文界面显示 **`Wallpaper`**）入口，右侧原生 DOM 直接展开 `we-picker` 控制界面，自动跟随 Antigravity 中/英文界面语言实时切换。
 2. **全局快捷悬浮窗**：在 Antigravity 主窗口任意处按 **`Alt+Shift+W`**，弹出整块 iOS 磨砂工作台窗口。
 3. **插件侧边栏（Aux Pane）**：在 Antigravity 插件栏直接打开 **`Wallpaper Engine`**。
+4. **自动检测与一键更新**：插件启动后每 12 小时自动检查 GitHub 新版本；有新版时会在设置侧栏展示 **`新版`** 徽章并在右下角弹出液态玻璃提醒浮窗，支持查看更新说明与一键热安装重载（也可在 **关于** 分页手动检查或关闭提醒）。
 
 *(小技巧：任何位置按住 **`Shift + 右键`** 可临时呼出原生系统菜单。)*
 

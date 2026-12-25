@@ -2,7 +2,7 @@
  * Triple-transport reactive store & dsh-wallpaper-engine control primitives
  * shared identically across Settings native pane, Alt+Shift+W modal, and Aux Sidecar pane.
  */
-import { createTranslator, resolveLanguage } from '../shared/i18n.js'
+import { createTranslator, detectHostUiLocale, resolveLanguage } from '../shared/i18n.js'
 import { DEFAULT_CONFIG, PARAM_RANGES, RESET_MODULES, TAB_RESET_KEYS } from '../shared/config.js'
 
 export function el(tag, attrs = null, ...children) {
@@ -66,7 +66,7 @@ export async function callBackend(action, body = {}, auth = null) {
   return await res.json()
 }
 
-export function createPanelStore({ getAuth = null, embed = '', initialData = null, onStateCache = null } = {}) {
+export function createPanelStore({ getAuth = null, embed = '', initialData = null, onStateCache = null, initialTab = '' } = {}) {
   const auth = () => (typeof getAuth === 'function' ? getAuth() : null)
   const state = {
     embed,
@@ -75,7 +75,12 @@ export function createPanelStore({ getAuth = null, embed = '', initialData = nul
     cdp: initialData?.cdp || null,
     mediaOrigin: initialData?.mediaOrigin || '',
     systemLocale: initialData?.systemLocale || auth()?.systemLocale || globalThis.__AGY_SKINS_SYSTEM_LOCALE__ || '',
-    tab: 'library',
+    hostLocale: initialData?.hostLocale || auth()?.hostLocale || detectHostUiLocale() || '',
+    version: initialData?.version || '',
+    update: initialData?.update || null,
+    updateChecking: false,
+    updateNotesOpen: false,
+    tab: initialTab || 'library',
     toast: null,
     scanning: false,
     busyAction: '',
@@ -125,6 +130,8 @@ export function createPanelStore({ getAuth = null, embed = '', initialData = nul
   let mutationSeq = 0
   let interactingUntil = 0
   let initialLoading = false
+  let updatePollTimer = null
+  let updatePollFailCount = 0
 
   const notify = () => {
     for (const fn of listeners) fn(state)
@@ -141,7 +148,10 @@ export function createPanelStore({ getAuth = null, embed = '', initialData = nul
       weItems: state.weItems,
       cdp: state.cdp,
       mediaOrigin: state.mediaOrigin,
-      systemLocale: state.systemLocale
+      systemLocale: state.systemLocale,
+      hostLocale: state.hostLocale,
+      version: state.version,
+      update: state.update
     })
   }
 
@@ -160,14 +170,24 @@ export function createPanelStore({ getAuth = null, embed = '', initialData = nul
     }
   }
 
+  const getHostLocale = () => {
+    try {
+      const liveChrome = globalThis.chrome?.i18n?.getUILanguage?.()
+      if (typeof liveChrome === 'string' && liveChrome.trim()) return liveChrome.trim()
+    } catch {}
+    return state.hostLocale || auth()?.hostLocale || detectHostUiLocale() || ''
+  }
+
   const getLang = () => resolveLanguage(
-    state.config?.uiLanguage || 'zh',
-    state.systemLocale || auth()?.systemLocale || globalThis.__AGY_SKINS_SYSTEM_LOCALE__ || ''
+    state.config?.uiLanguage || 'auto',
+    state.systemLocale || auth()?.systemLocale || globalThis.__AGY_SKINS_SYSTEM_LOCALE__ || '',
+    getHostLocale()
   )
 
   const getT = () => createTranslator(
-    state.config?.uiLanguage || 'zh',
-    state.systemLocale || auth()?.systemLocale || globalThis.__AGY_SKINS_SYSTEM_LOCALE__ || ''
+    state.config?.uiLanguage || 'auto',
+    state.systemLocale || auth()?.systemLocale || globalThis.__AGY_SKINS_SYSTEM_LOCALE__ || '',
+    getHostLocale()
   )
 
   const isZh = () => getLang() === 'zh'
@@ -185,6 +205,9 @@ export function createPanelStore({ getAuth = null, embed = '', initialData = nul
       if (data?.cdp) state.cdp = data.cdp
       if (data?.mediaOrigin) state.mediaOrigin = data.mediaOrigin
       if (data?.systemLocale) state.systemLocale = data.systemLocale
+      if (data?.hostLocale) state.hostLocale = data.hostLocale
+      if (data?.version) state.version = data.version
+      if (data?.update) state.update = data.update
       emitCache()
       const changed = !prevConfigJson ||
         JSON.stringify(state.config) !== prevConfigJson ||
@@ -363,6 +386,23 @@ export function createPanelStore({ getAuth = null, embed = '', initialData = nul
       state.systemLocale = nextLocale
       changed = true
     }
+    const nextHostLocale = payload.hostLocale || ''
+    if (nextHostLocale && nextHostLocale !== state.hostLocale) {
+      state.hostLocale = nextHostLocale
+      changed = true
+    }
+    if (payload.uiLanguage && state.config && payload.uiLanguage !== state.config.uiLanguage) {
+      state.config = { ...state.config, uiLanguage: payload.uiLanguage }
+      changed = true
+    }
+    if (payload.version && payload.version !== state.version) {
+      state.version = payload.version
+      changed = true
+    }
+    if (payload.update && JSON.stringify(payload.update) !== JSON.stringify(state.update)) {
+      state.update = payload.update
+      changed = true
+    }
     if (!changed) return
     const waitMs = interactingUntil - Date.now()
     if (waitMs > 0) {
@@ -375,6 +415,124 @@ export function createPanelStore({ getAuth = null, embed = '', initialData = nul
       return
     }
     notify()
+  }
+
+  const stopUpdatePoll = () => {
+    if (updatePollTimer) {
+      clearInterval(updatePollTimer)
+      updatePollTimer = null
+    }
+    updatePollFailCount = 0
+  }
+
+  const checkForUpdates = async (force = true) => {
+    if (state.updateChecking) return state.update
+    state.updateChecking = true
+    notify()
+    try {
+      const res = await rpc('update-check', { force })
+      if (res?.update) {
+        state.update = res.update
+        emitCache()
+        const t = getT()
+        if (res.update.status === 'available') {
+          showToast(t('updateAvailableTitle', res.update.version))
+        } else if (res.update.status === 'current') {
+          showToast(t('updateUpToDate'))
+        } else if (res.update.status === 'rate-limited') {
+          showToast(t('updateRateLimited'), 'warn')
+        } else if (res.update.status === 'error') {
+          showToast(t('updateCheckFailed'), 'warn')
+        }
+      }
+      return state.update
+    } catch (err) {
+      showToast(String(err?.message || err), 'warn')
+      return state.update
+    } finally {
+      state.updateChecking = false
+      notify()
+    }
+  }
+
+  const pollInstallProgress = () => {
+    if (updatePollTimer) return
+    updatePollFailCount = 0
+    updatePollTimer = setInterval(async () => {
+      try {
+        const res = await rpc('update-status', {})
+        updatePollFailCount = 0
+        if (res?.update) {
+          state.update = res.update
+          if (res.update.currentVersion) state.version = res.update.currentVersion
+          emitCache()
+          const st = res.update.installState?.status || 'idle'
+          if (!['preparing', 'downloading', 'verifying', 'installing'].includes(st)) {
+            stopUpdatePoll()
+            if (st === 'completed') showToast(getT()('updateStatusCompleted'))
+            else if (st === 'failed') showToast(`${getT()('updateStatusFailed')}: ${res.update.installState?.error || ''}`, 'warn')
+          }
+          notify()
+        }
+      } catch {
+        updatePollFailCount++
+        void loadInitial()
+        if (updatePollFailCount >= 20) stopUpdatePoll()
+      }
+    }, 600)
+  }
+
+  const installUpdate = async () => {
+    const targetVer = state.update?.version || ''
+    try {
+      const res = await rpc('update-install', { version: targetVer })
+      if (res?.update) {
+        state.update = res.update
+        emitCache()
+      }
+      if (res?.ok === false && res?.error) {
+        state.update = {
+          ...(state.update || {}),
+          installState: { status: 'failed', version: targetVer, error: res.error }
+        }
+        showToast(`${getT()('updateStatusFailed')}: ${res.error}`, 'warn')
+        notify()
+        return state.update
+      }
+      pollInstallProgress()
+      notify()
+      return state.update
+    } catch (err) {
+      const msg = String(err?.message || err)
+      state.update = {
+        ...(state.update || {}),
+        installState: { status: 'failed', version: targetVer, error: msg }
+      }
+      showToast(`${getT()('updateStatusFailed')}: ${msg}`, 'warn')
+      notify()
+      return state.update
+    }
+  }
+
+  const dismissUpdate = async version => {
+    const targetVer = version || state.update?.version || ''
+    try {
+      const res = await rpc('update-dismiss', { version: targetVer })
+      if (res?.update) {
+        state.update = res.update
+        emitCache()
+        notify()
+      }
+    } catch {}
+    return state.update
+  }
+
+  const destroy = () => {
+    stopUpdatePoll()
+    if (deferFlushTimer) { clearTimeout(deferFlushTimer); deferFlushTimer = null }
+    if (deferSendTimer) { clearTimeout(deferSendTimer); deferSendTimer = null }
+    if (pendingSyncTimer) { clearTimeout(pendingSyncTimer); pendingSyncTimer = null }
+    listeners.clear()
   }
 
   return {
@@ -397,7 +555,11 @@ export function createPanelStore({ getAuth = null, embed = '', initialData = nul
     applyWallpaperItem,
     resetModule,
     resetTab,
-    syncExternal
+    syncExternal,
+    checkForUpdates,
+    installUpdate,
+    dismissUpdate,
+    destroy
   }
 }
 
@@ -412,7 +574,7 @@ export function moduleResetButton({ title = '', onClick }) {
   return el('button', {
     className: 'we-mod-reset',
     type: 'button',
-    title: title || '恢复该模块默认参数',
+    title: title || 'Reset',
     onClick: e => {
       e.stopPropagation()
       onClick?.()
@@ -583,7 +745,7 @@ export function selectRow({ label, hint = '', tooltip = '', value, options, disa
   )
 }
 
-export function swatchRow({ label, hint = '', tooltip = '', presets, value, colorValue = '', onPick, autoBtn = null, disabled = false, syncActive = true }) {
+export function swatchRow({ label, hint = '', tooltip = '', presets, value, colorValue = '', onPick, autoBtn = null, disabled = false, syncActive = true, customTitle = '' }) {
   const norm = String(value || '').toLowerCase()
   const hexVal = /^#[0-9a-f]{6}$/i.test(colorValue || value || '') ? (colorValue || value) : '#4f8cff'
   const wrap = el('div', { className: 'we-picker__swatches' })
@@ -609,7 +771,7 @@ export function swatchRow({ label, hint = '', tooltip = '', presets, value, colo
   }
   for (const b of btns) wrap.appendChild(b)
   wrap.appendChild(
-    el('label', { className: 'we-picker__swatch-custom', title: '自定义颜色' },
+    el('label', { className: 'we-picker__swatch-custom', title: customTitle || 'Custom color' },
       el('input', {
         type: 'color',
         value: hexVal,
@@ -630,7 +792,7 @@ export function swatchRow({ label, hint = '', tooltip = '', presets, value, colo
   )
 }
 
-export function renderConfirmRow({ armedToken, token, question, confirmLabel = '确认', cancelLabel = '取消', onConfirm, onCancel, danger = false }) {
+export function renderConfirmRow({ armedToken, token, question, confirmLabel = 'Confirm', cancelLabel = 'Cancel', onConfirm, onCancel, danger = false }) {
   if (!token || armedToken !== token) return null
   return el('div', { className: 'we-confirm-row' },
     el('span', { className: 'we-picker__hint' }, question),
